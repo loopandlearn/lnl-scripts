@@ -41,7 +41,7 @@ function select_dev() {
 
 # Keep this for when we need a special branch name
 # If not used, make this empty string and comment out the menu option
-special_branch_name="next-dev"
+special_branch_name=""
 
 function select_special_branch() {
     branch_select ${URL_THIS_SCRIPT} ${special_branch_name} LoopWorkspace_${special_branch_name}
@@ -70,12 +70,12 @@ if [ -z "$CUSTOM_BRANCH" ]; then
         options=(\
             "${app_name} main" \
             "${app_name} dev" \
-            "${app_name} ${special_branch_name}" \
+            # "${app_name} ${special_branch_name}" \
             "$(exit_or_return_menu)")
         actions=(\
             "select_main" \
             "select_dev" \
-            "select_special_branch" \
+            # "select_special_branch" \
             "exit_script")
         menu_select "${options[@]}" "${actions[@]}"
     done
