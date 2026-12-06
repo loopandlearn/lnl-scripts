@@ -1061,10 +1061,6 @@ function select_dev() {
 # If not used, make this empty string and comment out the menu option
 special_branch_name=""
 
-function select_special_branch() {
-    branch_select ${URL_THIS_SCRIPT} ${special_branch_name} LoopWorkspace_${special_branch_name}
-}
-
 
 if [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
@@ -1076,7 +1072,7 @@ if [ -z "$CUSTOM_BRANCH" ]; then
         echo
         echo -e "  ${INFO_FONT}Option 1: ${app_name} main branch is recommended${NC}"
         echo -e ""
-        echo -e "  If you choose any other branch, you should be prepared to build frequently"
+        echo -e "  If you choose dev branch, you should be prepared to build frequently"
         echo "    You should be following zulipchat and have read:"
         echo
         echo "    https://loopkit.github.io/loopdocs/version/development/#updates-in-dev"
