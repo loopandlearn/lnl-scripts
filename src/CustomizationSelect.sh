@@ -91,15 +91,15 @@ add_customization "Modify Carb Warning & Limit: Low Carb to 49 & 99" "low_carb_l
 add_customization "Modify Carb Warning & Limit: High Carb to 201 & 300" "high_carb_limit"
 add_customization "Disable Authentication Requirement" "no_auth" "message_to_add_blank_line"
 
-add_customization "(Not needed with next-dev) Override Insulin Needs Picker (50% to 200%, steps of 5%)" "override_sens"
-add_customization "(Included in next-dev) Add now line to charts" "now_line"
-add_customization "(Not compatible with next-dev) Modify Logo to include LnL icon" "lnl_icon"
-add_customization "(Not compatible with next-dev) Remove Loop Title on Watch App" "watch_title"
+add_customization "(Not needed with dev) Override Insulin Needs Picker (50% to 200%, steps of 5%)" "override_sens"
+add_customization "(Included in dev) Add now line to charts" "now_line"
+add_customization "(Not compatible with dev) Modify Logo to include LnL icon" "lnl_icon"
+add_customization "(Included in dev) Remove Loop Title on Watch App" "watch_title"
 add_customization "2 hour Absorption Time for Lollipop" "2hlollipop" "message_to_add_blank_line"
 
-add_customization "(Included in next-dev) Display 2 Days of Meal History" "meal_days"
-add_customization "Display a Week of Meal History (Slow after Restart)" "meal_week" "message_to_add_blank_line"
-add_customization "(Included in next-dev) Report CGM Sensor Status to Nightscout" "cgm_sensor_notes" "message_for_cgm_sensor_notes"
+add_customization "(Included in dev) Display 2 Days of Meal History" "meal_days"
+add_customization "(Not compatible with dev) Display a Week of Meal History (Slow after Restart)" "meal_week" "message_to_add_blank_line"
+add_customization "(Included in dev) Report CGM Sensor Status to Nightscout" "cgm_sensor_notes" "message_for_cgm_sensor_notes"
 
 add_customization "Profile Save & Load" "profiles" "message_for_profiles"
 add_customization "Basal Lock" "basal_lock" "message_for_basal_lock" "1"
