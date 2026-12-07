@@ -1020,19 +1020,10 @@ function message_for_negative_insulin() {
 }
 
 function message_for_remote_window() {
-    printf "        Increase the time-out for Loop remote command One Time Password to 10 minutes\n"
-    printf "        This increased window applies to remote commands from LoopCaregiver,\n"
-    printf "          LoopFollow or from Nightscout Careportal\n"
-    printf "            https://www.loopandlearn.org/loop-features-in-development#remote-window\n"
-    printf "        Cannot be combined with Remote Command Guard\n\n"
-}
-
-function message_for_remote_guard() {
     printf "        Accept remote boluses and carbs for up to 12 minutes, and refuse a command when\n"
     printf "          insulin or carbs were added that the sender had not seen\n"
     printf "        The 12 minutes need a LoopFollow version that supports this; others keep 5 minutes\n"
-    printf "        Cannot be combined with Increase Remote Window\n"
-    printf "          https://www.loopandlearn.org/custom-code#custom-list\n\n"
+    printf "            https://www.loopandlearn.org/loop-features-in-development#remote-window\n\n"
 }
 
 function message_for_remote_carb_edit() {
@@ -1080,8 +1071,7 @@ add_customization "Profile Save & Load" "profiles" "message_for_profiles"
 add_customization "Basal Lock" "basal_lock" "message_for_basal_lock" "1"
 add_customization "Negative Insulin Damper" "negative_insulin" "message_for_negative_insulin"
 
-add_customization "Increase Remote Window to 10 minutes" "remote_window" "message_for_remote_window"
-add_customization "Remote Command Guard" "remote_guard" "message_for_remote_guard"
+add_customization "Remote Window with Duplicate Guard" "remote_window" "message_for_remote_window"
 add_customization "Remote Carb Delete and Edit from LoopFollow" "remote_carb_edit" "message_for_remote_carb_edit"
 
 # xdrip_cgm adds the xdrip-client-swift submodule, so the 6th arg tells the
