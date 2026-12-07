@@ -1061,6 +1061,10 @@ function select_dev() {
 # If not used, make this empty string and comment out the menu option
 special_branch_name=""
 
+function select_special_branch() {
+    branch_select ${URL_THIS_SCRIPT} ${special_branch_name} ${app_name}_${special_branch_name}
+}
+
 
 if [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
