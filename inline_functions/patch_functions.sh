@@ -249,7 +249,7 @@ function fetch_customization_submodule {
     if git clone --quiet "$sub_url" "$sub_path"; then
         # Optional ref pin: if .gitmodules specifies a branch/tag/SHA for this
         # submodule, check it out so a customization can lock a specific version
-        # (e.g. keep dev/main on one commit while next-dev uses another).
+        # (e.g. keep main on one commit while dev uses another).
         local sub_ref
         sub_ref=$(git config -f .gitmodules --get "submodule.${sub_path}.branch" 2>/dev/null)
         if [ -n "$sub_ref" ] && ! git -C "$sub_path" checkout --quiet "$sub_ref"; then
