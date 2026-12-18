@@ -10,6 +10,11 @@ URL_TESTFLIGHT_GROUP="https://loopkit.github.io/loopdocs/browser/tf-users/#confi
 URL_TESTFLIGHT_INSTALL="https://loopkit.github.io/loopdocs/browser/phone-install/"
 
 function select_xcode_or_testflight() {
+    # BuildWithSecrets.sh has already chosen the upload with the six secrets
+    if [ -n "$FASTLANE_APP" ]; then
+        TESTFLIGHT_UPLOAD=2
+        return
+    fi
     section_separator
     echo -e "${INFO_FONT}Choose how to install the app${NC}"
     echo -e ""

@@ -13,6 +13,10 @@ USE_OVERRIDE_IN_REPO="0"
 OVERRIDE_FILE="ConfigOverride.xcconfig"
 DEV_TEAM_SETTING_NAME="DEVELOPER_TEAM"
 TESTFLIGHT_SCHEME="Trio"
+FASTLANE_BUILD_LANE="build_trio"
+FASTLANE_BUNDLE_ID_FORMAT="org.nightscout.%s.trio"
+FASTLANE_DOCS_IDENTIFIERS="https://triodocs.org/install/build/browser/actions/add-identifiers/"
+FASTLANE_DOCS_CREATE_APP="https://triodocs.org/install/build/browser/actions/prepare-app/"
 
 # sub modules are required
 CLONE_SUB_MODULES="1"
@@ -23,6 +27,7 @@ FIXED_SHA=""    # Initialize FIXED_SHA with an empty string
 
 #!inline build_functions.sh
 #!inline testflight_functions.sh
+#!inline fastlane_functions.sh
 
 ############################################################
 # The rest of this is specific to the particular script
@@ -80,7 +85,9 @@ function special_message_howto_build_feature_branch() {
     echo -e "  https://loopkit.github.io/loopdocs/build/build-dev-mac/#build-other-branches"
 }
 
-if [ -z "$CUSTOM_BRANCH" ]; then
+if [ -n "$FASTLANE_APP" ]; then
+    branch_select ${FASTLANE_REPO_URL} ${FASTLANE_BRANCH}
+elif [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
         section_separator
         echo -e "${INFO_FONT}You are running the script to build ${app_name}${NC}"
@@ -137,8 +144,11 @@ if [ ${FLAG_USE_SHA} == 1 ]; then
     return_when_ready
 fi
 
-check_config_override_existence_offer_to_configure
-ensure_a_year
+# With the six secrets, TEAMID signs the app and match manages the profiles
+if [ -z "$FASTLANE_APP" ]; then
+    check_config_override_existence_offer_to_configure
+    ensure_a_year
+fi
 
 ############################################################
 # Open Xcode or upload to TestFlight
@@ -148,6 +158,8 @@ select_xcode_or_testflight
 
 if [ "$TESTFLIGHT_UPLOAD" = "1" ]; then
     upload_to_testflight
+elif [ "$TESTFLIGHT_UPLOAD" = "2" ]; then
+    upload_to_testflight_with_secrets
 else
     section_divider
     before_final_return_message

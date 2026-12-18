@@ -153,6 +153,15 @@ This builds the released or development version of *Loop*; you can choose the `m
   https://raw.githubusercontent.com/loopandlearn/lnl-scripts/main/BuildxDrip4iOS.sh)"
 ```
 
+#### BuildWithSecrets
+
+This builds *Loop*, *Trio* or *LoopFollow* with fastlane and the six secrets of the GitHub Browser Build, and uploads it to TestFlight. See [Build with Six Secrets](#build-with-six-secrets).
+
+```
+/bin/bash -c "$(curl -fsSL \
+  https://raw.githubusercontent.com/loopandlearn/lnl-scripts/main/BuildWithSecrets.sh)"
+```
+
 #### CustomizationSelect
 
 Patches or customizations are even more experimental than the released version of *Loop*. It is your responsibility to understand the changes made to the *Loop* code when you apply, remove or update one of these customizations. Review the documentation: [CustomizationSelect](https://www.loopandlearn.org/build-select/#customization-select).
@@ -198,7 +207,19 @@ With `Upload to TestFlight`, the script builds the app on your Mac and uploads i
 * The first time, set up an internal TestFlight group for the app: [*LoopDocs*: Configure TestFlight Group](https://loopkit.github.io/loopdocs/browser/tf-users/#configure-testflight-group-for-the-app). The steps are the same for every app.
 * Install the app on the phone: [*LoopDocs*: Install with TestFlight](https://loopkit.github.io/loopdocs/browser/phone-install/)
 
+## Build with Six Secrets
+
+`Build with Six Secrets` in the Build Select Scripts, or the `BuildWithSecrets` script, builds the app on your Mac with fastlane and uploads it to TestFlight with the same six secrets as GitHub Browser Build: `TEAMID`, `FASTLANE_KEY_ID`, `FASTLANE_ISSUER_ID`, `FASTLANE_KEY`, `GH_PAT` and `MATCH_PASSWORD`. Certificates and build numbers are shared with your browser builds. The script builds the default branch of your fork of the app, the same code the browser build builds, and nothing else.
+
+* The script checks that Xcode, Ruby 3.3 or newer and Bundler are installed, then checks each secret as you enter it. The GitHub account that has `Match-Secrets` is found from `GH_PAT`.
+* The secrets are kept until the script ends, so you can build several apps with them. They can also be saved in the login keychain on the Mac, under `lnl-build-secrets`; when you build for someone else, enter their secrets and do not save them. The script can delete the saved secrets.
+* When the signing file in the Downloads folder has another Team ID, the script sets it to `TEAMID` during the build and changes it back afterwards.
+* The fork must be in the GitHub account or organization that has `Match-Secrets`, as for the browser build. The script lists the apps you have a fork of: *Loop* (`LoopWorkspace`), *Trio*, *LoopFollow* and the second and third *LoopFollow*, with the apps already in your App Store Connect account first. For an app that is not there yet, the script adds the identifiers and explains how to create the app.
+* If the fork is behind the app it was forked from, the script can sync it, as Sync fork does on GitHub, before it builds.
+* After an upload you can build another app with the same secrets.
+
 ## Developer Tips
+
 
 When these scripts are being modified and tested, the developers will be working in a feature or development (dev) branch. In addition, they can use some special flags to simplify and speed up testing.
 

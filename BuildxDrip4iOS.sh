@@ -356,6 +356,10 @@ fi
 
 # Prepare date-time stamp for folder
 DOWNLOAD_DATE=$(date +'%y%m%d-%H%M')
+# BuildWithSecrets.sh can download the same app again within a minute
+if [ -n "$FASTLANE_APP" ]; then
+    DOWNLOAD_DATE=$(date +'%y%m%d-%H%M%S')
+fi
 
 # This enables the selection of a custom branch via enviroment variable
 # It can also be passed in as argument $1
@@ -684,8 +688,11 @@ function standard_build_train() {
     check_versions
     clone_repo
     automated_clone_download_error_check
-    check_config_override_existence_offer_to_configure
-    ensure_a_year
+    # With the six secrets, TEAMID signs the app and match manages the profiles
+    if [ -z "$FASTLANE_APP" ]; then
+        check_config_override_existence_offer_to_configure
+        ensure_a_year
+    fi
 }
 
 function ensure_a_year() {
@@ -735,12 +742,20 @@ function clone_repo() {
         fi
         echo -e "      ${LOCAL_DIR}\n"
         echo -e "Issuing this command:"
+        # A build with the six secrets needs only the latest commit
+        local clone_depth=""
+        if [ -n "$FASTLANE_APP" ]; then
+            clone_depth=" --depth 1"
+            if [[ $CLONE_SUB_MODULES == "1" ]]; then
+                clone_depth="${clone_depth} --shallow-submodules"
+            fi
+        fi
         if [[ $CLONE_SUB_MODULES == "1" ]]; then
-            echo -e "    git clone --branch=${BRANCH} --recurse-submodules ${REPO}"
-            git clone --branch=$BRANCH --recurse-submodules $REPO
+            echo -e "    git clone --branch=${BRANCH}${clone_depth} --recurse-submodules ${REPO}"
+            git clone --branch=$BRANCH $clone_depth --recurse-submodules $REPO
         else
-            echo -e "    git clone --branch=${BRANCH} ${REPO}"
-            git clone --branch=$BRANCH $REPO
+            echo -e "    git clone --branch=${BRANCH}${clone_depth} ${REPO}"
+            git clone --branch=$BRANCH $clone_depth $REPO
         fi
         clone_exit_status=$?
     else
@@ -753,7 +768,9 @@ function automated_clone_download_error_check() {
     if [ $clone_exit_status -eq 0 ]; then
         # Use this flag to modify exit_or_return_menu
         echo -e "✅ ${SUCCESS_FONT}Successful Download. Proceed to the next step...${NC}"
-        return_when_ready
+        if [ -z "$FASTLANE_APP" ]; then
+            return_when_ready
+        fi
     else
         echo -e "❌ ${ERROR_FONT}An error occurred during download. Please investigate the issue.${NC}"
         exit_message
@@ -861,6 +878,11 @@ URL_TESTFLIGHT_GROUP="https://loopkit.github.io/loopdocs/browser/tf-users/#confi
 URL_TESTFLIGHT_INSTALL="https://loopkit.github.io/loopdocs/browser/phone-install/"
 
 function select_xcode_or_testflight() {
+    # BuildWithSecrets.sh has already chosen the upload with the six secrets
+    if [ -n "$FASTLANE_APP" ]; then
+        TESTFLIGHT_UPLOAD=2
+        return
+    fi
     section_separator
     echo -e "${INFO_FONT}Choose how to install the app${NC}"
     echo -e ""

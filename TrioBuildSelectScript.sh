@@ -317,8 +317,9 @@ function first_time_menu() {
     echo "Choose from one of these options:"
     echo "  1 Download and Build ${app_name}"
     echo "  2 Download and Build Related Apps"
-    echo "  3 Run Maintenance Utilities"
-    echo "  4 Exit Script"
+    echo "  3 Build with Six Secrets and upload to TestFlight"
+    echo "  4 Run Maintenance Utilities"
+    echo "  5 Exit Script"
     echo ""
     echo "After completing a given option, you can choose another or exit the script"
     FIRST_TIME="0"
@@ -337,11 +338,13 @@ while true; do
     options=(\
         "Build ${app_name}" \
         "Build Related Apps" \
+        "Build with Six Secrets" \
         "Maintenance Utilities" \
         "Exit Script")
     actions=(\
         "WHICH=${app_name}" \
         "WHICH=OtherApps" \
+        "WHICH=SixSecrets" \
         "WHICH=UtilityScripts" \
         "exit_script")
     menu_select "${options[@]}" "${actions[@]}"
@@ -378,6 +381,13 @@ while true; do
         elif [ "$WHICH" = "xDrip4iOS" ]; then
             run_script "BuildxDrip4iOS.sh" $CUSTOM_BRANCH
         fi
+
+    elif [ "$WHICH" = "SixSecrets" ]; then
+
+        # Issue Warning if not done previously
+        open_source_warning
+
+        run_script "BuildWithSecrets.sh"
 
     elif [ "$WHICH" = "UtilityScripts" ]; then
         utility_scripts
