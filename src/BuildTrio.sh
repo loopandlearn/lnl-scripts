@@ -15,7 +15,6 @@ DEV_TEAM_SETTING_NAME="DEVELOPER_TEAM"
 TESTFLIGHT_SCHEME="Trio"
 FASTLANE_BUILD_LANE="build_trio"
 FASTLANE_BUNDLE_ID_FORMAT="org.nightscout.%s.trio"
-FASTLANE_DOCS_SECRETS="https://triodocs.org/install/build/browser/intro-secrets/"
 FASTLANE_DOCS_IDENTIFIERS="https://triodocs.org/install/build/browser/actions/add-identifiers/"
 FASTLANE_DOCS_CREATE_APP="https://triodocs.org/install/build/browser/actions/prepare-app/"
 
@@ -86,7 +85,9 @@ function special_message_howto_build_feature_branch() {
     echo -e "  https://loopkit.github.io/loopdocs/build/build-dev-mac/#build-other-branches"
 }
 
-if [ -z "$CUSTOM_BRANCH" ]; then
+if [ -n "$FASTLANE_APP" ]; then
+    select_${FASTLANE_BRANCH}
+elif [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
         section_separator
         echo -e "${INFO_FONT}You are running the script to build ${app_name}${NC}"
@@ -143,8 +144,11 @@ if [ ${FLAG_USE_SHA} == 1 ]; then
     return_when_ready
 fi
 
-check_config_override_existence_offer_to_configure
-ensure_a_year
+# With the six secrets, TEAMID signs the app and match manages the profiles
+if [ -z "$FASTLANE_APP" ]; then
+    check_config_override_existence_offer_to_configure
+    ensure_a_year
+fi
 
 ############################################################
 # Open Xcode or upload to TestFlight

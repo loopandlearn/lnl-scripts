@@ -3,15 +3,22 @@
 #   used by the browser build, and upload it to TestFlight
 ############################################################
 
+# BuildWithSecrets.sh checks the computer and the secrets, lets the user pick the app,
+#   and runs the BuildXXX script of that app with FASTLANE_APP and FASTLANE_BRANCH set
+#   and the secrets exported. The BuildXXX script then downloads the app
+#   and calls upload_to_testflight_with_secrets
+#
+# Variables set by the BuildXXX script:
+#
 # Required: FASTLANE_BUILD_LANE
-#    fastlane lane that builds the app, set by the BuildXXX script
+#    fastlane lane that builds the app
 #    For example: FASTLANE_BUILD_LANE="build_loop"
 #
 # Required: FASTLANE_BUNDLE_ID_FORMAT
 #    bundle identifier of the app, with %s for the Team ID
 #    For example: FASTLANE_BUNDLE_ID_FORMAT="com.%s.loopkit.Loop"
 #
-# Required: FASTLANE_DOCS_SECRETS, FASTLANE_DOCS_IDENTIFIERS, FASTLANE_DOCS_CREATE_APP
+# Required: FASTLANE_DOCS_IDENTIFIERS, FASTLANE_DOCS_CREATE_APP
 #    documentation for the browser build steps of this app
 
 FASTLANE_MIN_RUBY="3.3"
@@ -85,11 +92,6 @@ function fastlane_check_prerequisites() {
         fi
     fi
 
-    if [ ! -f Gemfile ]; then
-        missing=1
-        echo -e "  ❌ ${ERROR_FONT}This version of ${APP_NAME} has no Gemfile, so it cannot be built with fastlane${NC}"
-    fi
-
     if [ $missing -ne 0 ]; then
         echo -e ""
         echo -e "Install what is missing, then run this script again"
@@ -107,6 +109,10 @@ function fastlane_ruby_instructions() {
 }
 
 function fastlane_install() {
+    if [ ! -f Gemfile ]; then
+        echo -e "❌ ${ERROR_FONT}This version of ${APP_NAME} has no Gemfile, so it cannot be built with fastlane${NC}"
+        exit_message
+    fi
     echo -e ""
     echo -e "${INFO_FONT}Installing fastlane for ${APP_NAME}${NC}"
     echo -e "  The first time this takes a few minutes"
@@ -245,12 +251,22 @@ function fastlane_secrets_intro() {
     echo -e "  These are the same secrets you use to build in a browser with GitHub"
     echo -e "  Each secret is checked as soon as you enter it"
     echo -e "  If you do not have them yet, see:"
-    echo -e "    ${FASTLANE_DOCS_SECRETS}"
+    echo -e "    Loop:       https://loopkit.github.io/loopdocs/browser/secrets/"
+    echo -e "    Trio:       https://triodocs.org/install/build/browser/intro-secrets/"
+    echo -e "    LoopFollow: https://loopfollowdocs.org/build/lf-browser-build/"
     echo -e ""
 }
 
+# Prints the Team ID from a signing file of an earlier build with these scripts
+function fastlane_saved_team_id() {
+    cat ~/Downloads/Build*/*ConfigOverride.xcconfig 2>/dev/null \
+        | grep -E "^[[:space:]]*(LOOP_DEVELOPMENT_TEAM|LF_DEVELOPMENT_TEAM|DEVELOPER_TEAM)[[:space:]]*=" \
+        | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//' \
+        | grep -E "^[A-Z0-9]{10}$" | head -1
+}
+
 function fastlane_ask_teamid() {
-    local default="${TEAMID:-$(testflight_team_id)}"
+    local default="${TEAMID:-$(fastlane_saved_team_id)}"
     while true; do
         fastlane_prompt "TEAMID (your Apple Developer Team ID)" "$default"
         if [[ "$FASTLANE_INPUT" =~ ^[A-Z0-9]{10}$ ]]; then
@@ -669,13 +685,77 @@ function fastlane_show_errors() {
     echo -e ""
     grep -E "\[!\]|error:|ERROR|Error:" "$log" | grep -v "^\s*$" | sort -u | head -20
     echo -e ""
+    if grep -q -e "required agreement" -e "license agreement" "$log"; then
+        echo -e "  ${INFO_FONT}Apple needs you to accept an updated agreement${NC}"
+        echo -e "    Accept it at https://developer.apple.com/account"
+        echo -e "    and at https://appstoreconnect.apple.com/business"
+        echo -e "    then wait a few minutes and run this script again"
+        echo -e ""
+    fi
     echo -e "  The full log is saved to:"
     echo -e "    ${log}"
 }
 
+# Returns 0 when MATCH_PASSWORD decrypts a certificate in Match-Secrets, 1 when it does not,
+#   2 when there is no certificate to check it with or GitHub cannot be reached
+function fastlane_check_match_password() {
+    local tree="${FASTLANE_TMP}/match_tree.json"
+    local file="${FASTLANE_TMP}/match_cert.json"
+    local branch path status
+    # match keeps the certificates in the master branch
+    for branch in master main; do
+        status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets/git/trees/${branch}?recursive=1" "$tree")
+        [ "$status" = "200" ] && break
+    done
+    [ "$status" = "200" ] || return 2
+    path=$(fastlane_json "$tree" "d['tree'].map { |f| f['path'] }.find { |p| p.start_with?('certs/') && p.end_with?('.cer') }")
+    [ -n "$path" ] || return 2
+    status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets/contents/${path}?ref=${branch}" "$file")
+    [ "$status" = "200" ] || return 2
+
+    # The same decryption as fastlane match (match/lib/match/encryption/encryption.rb)
+    MATCH_PASSWORD="$MATCH_PASSWORD" ruby -rjson -ropenssl -e '
+        def certificate(der)
+            OpenSSL::X509::Certificate.new(der.to_s) rescue nil
+        end
+        begin
+            stored = JSON.parse(File.read(ARGV[0]))["content"].unpack1("m").unpack1("m")
+            password = ENV["MATCH_PASSWORD"]
+            if stored.start_with?("match_encrypted_v2__")
+                salt, tag, data = stored[20..27], stored[28..43], stored[44..-1]
+                k = OpenSSL::KDF.pbkdf2_hmac(password, salt: salt, iterations: 10_000, length: 68, hash: "sha256")
+                cipher = OpenSSL::Cipher.new("aes-256-gcm").decrypt
+                cipher.key = k[0..31]
+                cipher.iv = k[32..43]
+                cipher.auth_data = k[44..-1]
+                cipher.auth_tag = tag
+                der = cipher.update(data) + cipher.final
+            else
+                salt, data = stored[8..15], stored[16..-1]
+                der = ["MD5", "SHA256"].map { |hash|
+                    begin
+                        cipher = OpenSSL::Cipher.new("aes-256-cbc").decrypt
+                        cipher.pkcs5_keyivgen(password, salt, 1, hash)
+                        cipher.update(data) + cipher.final
+                    rescue
+                        nil
+                    end
+                }.find { |d| certificate(d) }
+            end
+            exit(certificate(der) ? 0 : 1)
+        rescue StandardError
+            exit 1
+        end' "$file"
+}
+
+function fastlane_report_unchecked_match_password() {
+    echo -e "  ${INFO_FONT}MATCH_PASSWORD could not be checked now${NC}"
+    echo -e "    Match-Secrets has no certificate yet, or GitHub could not be reached"
+    echo -e "    fastlane uses it when it gets the certificate"
+}
+
 function fastlane_ask_match_password() {
-    local confirm
-    local log="${FASTLANE_LOG_DIR}/validate_secrets.log"
+    local result
     while true; do
         fastlane_prompt_hidden "MATCH_PASSWORD (hidden while you type or paste)"
         [ -z "$FASTLANE_INPUT" ] && continue
@@ -693,27 +773,17 @@ function fastlane_ask_match_password() {
             return
         fi
 
-        echo -e "  Checking MATCH_PASSWORD with fastlane, this takes about a minute..."
-        if fastlane_run_lane validate_secrets "$log" > /dev/null; then
+        fastlane_check_match_password
+        result=$?
+        if [ $result -eq 0 ]; then
             fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
             return
-        fi
-        if grep -q "Couldn't decrypt the repo" "$log"; then
-            fastlane_input_error "MATCH_PASSWORD cannot open Match-Secrets" \
-                "Use the password you chose the first time you built with these secrets"
-            continue
-        elif grep -q -e "required agreement" -e "license agreement" "$log"; then
-            fastlane_input_error "Apple needs you to accept an updated agreement" \
-                "Accept it at https://developer.apple.com/account and at https://appstoreconnect.apple.com/business" \
-                "then wait a few minutes and run this script again"
-            exit_message
-        elif grep -q "Your certificate .* is not valid" "$log"; then
-            fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets (the certificate has expired and is renewed later)"
+        elif [ $result -eq 2 ]; then
+            fastlane_report_unchecked_match_password
             return
         fi
-        fastlane_input_error "fastlane could not check the secrets"
-        fastlane_show_errors "$log"
-        fastlane_retry_or_exit "Enter MATCH_PASSWORD again"
+        fastlane_input_error "MATCH_PASSWORD cannot open Match-Secrets" \
+            "Use the password you chose the first time you built with these secrets"
     done
 }
 
@@ -800,20 +870,23 @@ function fastlane_check_saved_secrets() {
     fi
     fastlane_ask_match_owner
 
-    local log="${FASTLANE_LOG_DIR}/validate_secrets.log"
-    echo -e "  Checking MATCH_PASSWORD with fastlane, this takes about a minute..."
-    if [ "$MATCH_SECRETS_EMPTY" = "1" ] || fastlane_run_lane validate_secrets "$log" > /dev/null \
-        || grep -q "Your certificate .* is not valid" "$log"; then
-        fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
-    else
-        if grep -q "Couldn't decrypt the repo" "$log"; then
-            fastlane_input_error "The saved MATCH_PASSWORD cannot open Match-Secrets"
-        else
-            fastlane_input_error "fastlane could not check the secrets"
-            fastlane_show_errors "$log"
-        fi
-        fastlane_ask_match_password
+    if [ "$MATCH_SECRETS_EMPTY" = "1" ]; then
+        fastlane_input_ok "MATCH_PASSWORD is set"
+        return
     fi
+    fastlane_check_match_password
+    case $? in
+        0)
+            fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
+            ;;
+        1)
+            fastlane_input_error "The saved MATCH_PASSWORD cannot open Match-Secrets"
+            fastlane_ask_match_password
+            ;;
+        *)
+            fastlane_report_unchecked_match_password
+            ;;
+    esac
 }
 
 function fastlane_get_secrets() {
@@ -1032,19 +1105,39 @@ function fastlane_build_and_upload() {
     testflight_next_steps
 }
 
-# Entry point, called from the folder of the downloaded repository
-function upload_to_testflight_with_secrets() {
-    FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
-    mkdir -p "${FASTLANE_LOG_DIR}"
+function fastlane_make_tmp() {
     FASTLANE_TMP=$(mktemp -d)
     trap 'rm -rf "${FASTLANE_TMP}"' EXIT
-    export BUNDLE_PATH="${BUILD_DIR}/fastlane_gems"
+}
 
+# Called by BuildWithSecrets.sh before the user picks the app
+function fastlane_prepare_secrets() {
+    fastlane_make_tmp
     fastlane_check_prerequisites
-    fastlane_install
     return_when_ready
-
     fastlane_get_secrets
+    export $FASTLANE_SECRET_NAMES
+}
+
+# Called by the BuildXXX script from the folder of the downloaded repository,
+#   with the secrets exported by BuildWithSecrets.sh
+function upload_to_testflight_with_secrets() {
+    local name
+    for name in $FASTLANE_SECRET_NAMES; do
+        if [ -z "${!name}" ]; then
+            echo -e "❌ ${ERROR_FONT}${name} is missing${NC}"
+            echo -e "  Build with the six secrets from BuildWithSecrets.sh"
+            exit_message
+        fi
+    done
+
+    FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
+    mkdir -p "${FASTLANE_LOG_DIR}"
+    fastlane_make_tmp
+    export BUNDLE_PATH="${BUILD_DIR}/fastlane_gems"
+    fastlane_use_homebrew_ruby
+
+    fastlane_install
     fastlane_check_signing_file
     FASTLANE_BUNDLE_ID=$(printf "$FASTLANE_BUNDLE_ID_FORMAT" "$TEAMID")
     fastlane_check_app_setup

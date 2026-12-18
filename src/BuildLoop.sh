@@ -14,7 +14,6 @@ DEV_TEAM_SETTING_NAME="LOOP_DEVELOPMENT_TEAM"
 TESTFLIGHT_SCHEME="LoopWorkspace"
 FASTLANE_BUILD_LANE="build_loop"
 FASTLANE_BUNDLE_ID_FORMAT="com.%s.loopkit.Loop"
-FASTLANE_DOCS_SECRETS="https://loopkit.github.io/loopdocs/browser/secrets/"
 FASTLANE_DOCS_IDENTIFIERS="https://loopkit.github.io/loopdocs/browser/identifiers/"
 FASTLANE_DOCS_CREATE_APP="https://loopkit.github.io/loopdocs/browser/prepare-app/"
 
@@ -54,7 +53,9 @@ function select_special_branch() {
 }
 
 
-if [ -z "$CUSTOM_BRANCH" ]; then
+if [ -n "$FASTLANE_APP" ]; then
+    select_${FASTLANE_BRANCH}
+elif [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
         section_separator
         echo -e "${INFO_FONT}You are running the script to build ${app_name}${NC}"

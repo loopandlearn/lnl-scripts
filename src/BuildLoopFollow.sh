@@ -12,7 +12,6 @@ CLONE_SUB_MODULES="0"
 TESTFLIGHT_SCHEME="LoopFollow"
 FASTLANE_BUILD_LANE="build_LoopFollow"
 FASTLANE_BUNDLE_ID_FORMAT="com.%s.LoopFollow"
-FASTLANE_DOCS_SECRETS="https://loopfollowdocs.org/build/lf-browser-build/"
 FASTLANE_DOCS_IDENTIFIERS="https://loopfollowdocs.org/build/lf-browser-build/"
 FASTLANE_DOCS_CREATE_APP="https://loopfollowdocs.org/build/lf-browser-build/"
 
@@ -50,7 +49,13 @@ function choose_dev_branch() {
     branch_select ${URL_THIS_SCRIPT} dev
 }
 
-if [ -z "$CUSTOM_BRANCH" ]; then
+if [ -n "$FASTLANE_APP" ]; then
+    case "$FASTLANE_APP" in
+        "LoopFollow_Second") choose_second ;;
+        "LoopFollow_Third") choose_third ;;
+        *) branch_select ${URL_THIS_SCRIPT} ${FASTLANE_BRANCH} ;;
+    esac
+elif [ -z "$CUSTOM_BRANCH" ]; then
     section_separator
     echo -e "${INFO_FONT}You are running the script to build Loop Follow${NC}"
     echo -e "  You need Xcode and Xcode command line tools installed"

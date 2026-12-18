@@ -86,8 +86,11 @@ function standard_build_train() {
     check_versions
     clone_repo
     automated_clone_download_error_check
-    check_config_override_existence_offer_to_configure
-    ensure_a_year
+    # With the six secrets, TEAMID signs the app and match manages the profiles
+    if [ -z "$FASTLANE_APP" ]; then
+        check_config_override_existence_offer_to_configure
+        ensure_a_year
+    fi
 }
 
 function ensure_a_year() {

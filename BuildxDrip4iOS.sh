@@ -684,8 +684,11 @@ function standard_build_train() {
     check_versions
     clone_repo
     automated_clone_download_error_check
-    check_config_override_existence_offer_to_configure
-    ensure_a_year
+    # With the six secrets, TEAMID signs the app and match manages the profiles
+    if [ -z "$FASTLANE_APP" ]; then
+        check_config_override_existence_offer_to_configure
+        ensure_a_year
+    fi
 }
 
 function ensure_a_year() {
@@ -861,6 +864,11 @@ URL_TESTFLIGHT_GROUP="https://loopkit.github.io/loopdocs/browser/tf-users/#confi
 URL_TESTFLIGHT_INSTALL="https://loopkit.github.io/loopdocs/browser/phone-install/"
 
 function select_xcode_or_testflight() {
+    # BuildWithSecrets.sh has already chosen the upload with the six secrets
+    if [ -n "$FASTLANE_APP" ]; then
+        TESTFLIGHT_UPLOAD=2
+        return
+    fi
     section_separator
     echo -e "${INFO_FONT}Choose how to install the app${NC}"
     echo -e ""
@@ -869,27 +877,12 @@ function select_xcode_or_testflight() {
     echo -e ""
     echo -e "  Upload to TestFlight:"
     echo -e "    The script builds the app and uploads it to TestFlight"
-    echo -e "    using the Apple ID you are signed in with in Xcode"
-    echo -e ""
-    if [ -n "$FASTLANE_BUILD_LANE" ]; then
-        echo -e "  Upload to TestFlight with the six secrets:"
-        echo -e "    The script builds the app with fastlane and uploads it to TestFlight"
-        echo -e "    using the six secrets from the browser build with GitHub"
-        echo -e "    It shares certificates and build numbers with your browser builds"
-        echo -e ""
-    fi
-    echo -e "  For TestFlight:"
     echo -e "    You install the app on the phone with the TestFlight app"
     echo -e "    Requires a paid Apple Developer account"
     echo -e "    TestFlight builds expire after 90 days"
     echo -e ""
-    if [ -n "$FASTLANE_BUILD_LANE" ]; then
-        options=("Open Xcode" "Upload to TestFlight" "Upload to TestFlight with the six secrets" "$(exit_or_return_menu)")
-        actions=("TESTFLIGHT_UPLOAD=0" "TESTFLIGHT_UPLOAD=1" "TESTFLIGHT_UPLOAD=2" "exit_script")
-    else
-        options=("Open Xcode" "Upload to TestFlight" "$(exit_or_return_menu)")
-        actions=("TESTFLIGHT_UPLOAD=0" "TESTFLIGHT_UPLOAD=1" "exit_script")
-    fi
+    options=("Open Xcode" "Upload to TestFlight" "$(exit_or_return_menu)")
+    actions=("TESTFLIGHT_UPLOAD=0" "TESTFLIGHT_UPLOAD=1" "exit_script")
     menu_select "${options[@]}" "${actions[@]}"
 }
 

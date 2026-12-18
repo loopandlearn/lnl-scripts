@@ -1,0 +1,1516 @@
+#!/bin/bash # script BuildWithSecrets.sh
+# -----------------------------------------------------------------------------
+# This file is GENERATED. DO NOT EDIT directly.
+# If you want to modify this file, edit the corresponding file in the src/
+# directory and then run the build script to regenerate this output file.
+# -----------------------------------------------------------------------------
+
+
+# *** Start of inlined file: inline_functions/common.sh ***
+STARTING_DIR="${PWD}"
+
+############################################################
+# define some font styles and colors
+############################################################
+
+# remove special font
+NC='\033[0m'
+# add special font
+#INFO_FONT='\033[1;36m'
+INFO_FONT='\033[1m'
+SUCCESS_FONT='\033[1;32m'
+ERROR_FONT='\033[1;31m'
+
+function section_divider() {
+    echo -e ""
+    echo -e "--------------------------------"
+    echo -e ""
+}
+
+function section_separator() {
+    # Clears the screen without clearing the scrollback buffer, suppressing any error messages
+    echo -e "\033[2J\033[H" 2>/dev/null
+    section_divider
+}
+
+function return_when_ready() {
+    echo -e "${INFO_FONT}Return when ready to continue${NC}"
+    read -p "" dummy
+}
+
+# Skip if this script is called from another script, then this has already been displayed
+if [ "$0" != "_" ]; then
+    # Inform the user about env variables set
+    # Variables definition
+    variables=(
+        "SCRIPT_BRANCH: Indicates the lnl-scripts branch in use."
+        "LOCAL_SCRIPT: Set to 1 to run scripts from the local directory."
+        "FRESH_CLONE: Lets you use an existing clone (saves time)."
+        "CLONE_STATUS: Can be set to 0 for success (default) or 1 for error."
+        "SKIP_OPEN_SOURCE_WARNING: If set, skips the open source warning for build scripts."
+        "CUSTOM_URL: Overrides the repo url."
+        "CUSTOM_BRANCH: Overrides the branch used for git clone."
+        "CUSTOM_MACOS_VER: Overrides the detected macOS version."
+        "CUSTOM_XCODE_VER: Overrides the detected Xcode version."
+        "DELETE_SELECTED_FOLDERS: Echoes folder names but does not delete them"
+        "PATCH_BRANCH: Indicates the source branch for patches."
+        "PATCH_REPO: Specifies the URL of the patch source repository."
+        "LOCAL_PATCH_FOLDER: Defines a local directory for sourcing patches."
+        "CUSTOMIZATION_DEBUG: Determines the verbosity of the customization debug output."
+    )
+
+    # Flag to check if any variable is set
+    any_variable_set=false
+
+    # Iterate over each variable
+    for var in "${variables[@]}"; do
+        # Split the variable name and description
+        IFS=":" read -r name description <<<"$var"
+
+        # Check if the variable is set
+        if [ -n "${!name}" ]; then
+            # If this is the first variable set, print the initial message
+            if ! $any_variable_set; then
+                section_separator
+                echo -e "For your information, you are running this script in customized mode"
+                echo -e "You might be using a branch other than main, and using SCRIPT_BRANCH"
+                echo -e "Developers might have additional environment variables set:"
+                any_variable_set=true
+            fi
+
+            # Print the variable name, value, and description
+            echo "  - $name: ${!name}"
+            echo "    $description"
+        fi
+    done
+    if $any_variable_set; then
+        echo
+        echo "To clear the values, close this terminal and start a new one."
+        echo "Sleeping for 2 sec then continuing"
+        sleep 2
+    fi
+fi
+
+function choose_option() {
+    echo -e "Type a number from the list below and return to proceed."
+    section_divider
+}
+
+function invalid_entry() {
+    echo -e "\n${ERROR_FONT}Invalid option${NC}\n"
+}
+
+function do_continue() {
+    :
+}
+
+function menu_select() {
+    choose_option
+
+    local options=("${@:1:$#/2}")
+    local actions=("${@:$(($# + 1))/2+1}")
+
+    while true; do
+        select opt in "${options[@]}"; do
+            for i in $(seq 0 $((${#options[@]} - 1))); do
+                if [ "$opt" = "${options[$i]}" ]; then
+                    eval "${actions[$i]}"
+                    return
+                fi
+            done
+            invalid_entry
+            break
+        done
+    done
+}
+
+function exit_or_return_menu() {
+    if [ "$0" != "_" ]; then
+        # Called directly
+        echo "Exit Script"
+    else
+        # Called from BuildSelectScript
+        echo "Return to Menu"
+    fi
+}
+
+function exit_script() {
+    if [ "$0" != "_" ]; then
+        # Called directly
+        exit_message
+    else
+        # Called from BuildSelectScript
+        exit 0
+    fi
+}
+
+function exit_message() {
+    section_divider
+    echo -e "${INFO_FONT}Exit from Script${NC}\n"
+    echo -e "  You may close the terminal"
+    echo -e "or"
+    echo -e "  You can press the up arrow ⬆️  on the keyboard"
+    echo -e "    and return to repeat script from beginning"
+    section_divider
+    exit 0
+}
+
+function erase_previous_line {
+    if [ -n "$TERM" ]; then
+        (tput cuu1 && tput el) 2>/dev/null || true
+    fi
+}
+# *** End of inlined file: inline_functions/common.sh ***
+
+
+# *** Start of inlined file: inline_functions/build_warning.sh ***
+############################################################
+# warning used by all scripts that build an app
+############################################################
+
+function open_source_warning() {
+    # Skip open source warning if opted out using env variable or this script is run from another script
+    if [ "${SKIP_OPEN_SOURCE_WARNING}" = "1" ] || [ "$0" = "_" ]; then return; fi
+
+    local documentation_link="${1:-}"
+
+    section_separator
+
+    echo -e "${INFO_FONT}*** IMPORTANT ***${NC}\n"
+    echo -e "This project is:"
+    echo -e "${INFO_FONT}  Open Source software"
+    echo -e "  Not \"approved\" for therapy${NC}"
+    echo -e ""
+    echo -e "  You take full responsibility when you build"
+    echo -e "  or run an open source app, and"
+    echo -e "  ${INFO_FONT}you do so at your own risk.${NC}"
+    echo -e ""
+    echo -e "To increase (decrease) font size"
+    echo -e "  Hold down the CMD key and hit + (-)"
+    echo -e "\n${INFO_FONT}By typing 1 and ENTER, you indicate you understand"
+    echo -e "\n--------------------------------\n${NC}"
+
+    options=("Agree" "Cancel")
+    select opt in "${options[@]}"; do
+        case $opt in
+        "Agree")
+            break
+            ;;
+        "Cancel")
+            echo -e "\n${INFO_FONT}User did not agree to terms of use.${NC}\n\n"
+            exit_script
+            ;;
+        *)
+            echo -e "\n${INFO_FONT}User did not agree to terms of use.${NC}\n\n"
+            invalid_entry
+            exit_script
+            ;;
+        esac
+    done
+
+    # Warning has been issued
+    SKIP_OPEN_SOURCE_WARNING=1
+
+    echo -e "${NC}\n\n\n\n"
+}
+# *** End of inlined file: inline_functions/build_warning.sh ***
+
+
+# *** Start of inlined file: inline_functions/run_script.sh ***
+# The function fetches and executes a script either from LnL GitHub repository
+# or from the current local directory (if LOCAL_SCRIPT is set to "1").
+# The script is executed with "_" as parameter $0, telling the script that it is
+# run from within the ecosystem of LnL.
+# run_script accepts two parameters:
+#   1. script_name: The name of the script to be executed.
+#   2. extra_arg (optional): An additional argument to be passed to the script.
+# If the script fails to execute, the function prints an error message and terminates
+# the entire shell script with a non-zero status code.
+run_script() {
+    local script_name=$1
+    local extra_arg=$2
+    echo -e "\n--------------------------------\n"
+    echo -e "Executing Script: $script_name"
+    echo -e "\n--------------------------------\n"
+
+    if [[ ${LOCAL_SCRIPT:-0} -eq 0 ]]; then
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/loopandlearn/lnl-scripts/$SCRIPT_BRANCH/$script_name)" _ "$extra_arg"
+    else
+        /bin/bash -c "$(cat $script_name)" _ "$extra_arg"
+    fi
+
+    if [ $? -ne 0 ]; then
+        echo "Error: Failed to execute $script_name"
+        exit 1
+    fi
+}
+# *** End of inlined file: inline_functions/run_script.sh ***
+
+
+# *** Start of inlined file: inline_functions/fastlane_functions.sh ***
+############################################################
+# Functions to build the app with fastlane and the six secrets
+#   used by the browser build, and upload it to TestFlight
+############################################################
+
+# BuildWithSecrets.sh checks the computer and the secrets, lets the user pick the app,
+#   and runs the BuildXXX script of that app with FASTLANE_APP and FASTLANE_BRANCH set
+#   and the secrets exported. The BuildXXX script then downloads the app
+#   and calls upload_to_testflight_with_secrets
+#
+# Variables set by the BuildXXX script:
+#
+# Required: FASTLANE_BUILD_LANE
+#    fastlane lane that builds the app
+#    For example: FASTLANE_BUILD_LANE="build_loop"
+#
+# Required: FASTLANE_BUNDLE_ID_FORMAT
+#    bundle identifier of the app, with %s for the Team ID
+#    For example: FASTLANE_BUNDLE_ID_FORMAT="com.%s.loopkit.Loop"
+#
+# Required: FASTLANE_DOCS_IDENTIFIERS, FASTLANE_DOCS_CREATE_APP
+#    documentation for the browser build steps of this app
+
+FASTLANE_MIN_RUBY="3.3"
+FASTLANE_KEYCHAIN_SERVICE="lnl-build-secrets"
+FASTLANE_SECRET_NAMES="TEAMID FASTLANE_ISSUER_ID FASTLANE_KEY_ID FASTLANE_KEY GH_PAT MATCH_PASSWORD MATCH_OWNER"
+URL_ASC_API_KEYS="https://appstoreconnect.apple.com/access/integrations/api"
+URL_GITHUB_TOKENS="https://github.com/settings/tokens"
+
+############################################################
+# Prerequisites
+############################################################
+
+function fastlane_ruby_is_new_enough() {
+    ruby -e "exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('${FASTLANE_MIN_RUBY}'))" >/dev/null 2>&1
+}
+
+function fastlane_use_homebrew_ruby() {
+    # Homebrew does not put its Ruby on the PATH, macOS has an older Ruby there
+    local dir
+    fastlane_ruby_is_new_enough && return
+    for dir in /opt/homebrew/opt/ruby/bin /usr/local/opt/ruby/bin; do
+        if [ -x "${dir}/ruby" ]; then
+            PATH="${dir}:${PATH}"
+            fastlane_ruby_is_new_enough && return
+        fi
+    done
+}
+
+function fastlane_check_prerequisites() {
+    local missing=0
+    local tool
+
+    section_separator
+    echo -e "${INFO_FONT}Checking that this computer has what fastlane needs${NC}"
+    echo -e ""
+
+    if xcodebuild -version >/dev/null 2>&1; then
+        echo -e "  ✅ $(xcodebuild -version | head -1)"
+    else
+        missing=1
+        echo -e "  ❌ ${ERROR_FONT}Xcode cannot build from the command line${NC}"
+        echo -e "     Open Xcode once and accept the license, or run:"
+        echo -e "       sudo xcodebuild -license accept"
+    fi
+
+    for tool in git curl openssl security; do
+        if ! command -v $tool >/dev/null 2>&1; then
+            missing=1
+            echo -e "  ❌ ${ERROR_FONT}${tool} is missing${NC}"
+            echo -e "     Install the Xcode command line tools with: xcode-select --install"
+        fi
+    done
+
+    fastlane_use_homebrew_ruby
+    if ! command -v ruby >/dev/null 2>&1; then
+        missing=1
+        echo -e "  ❌ ${ERROR_FONT}Ruby is missing${NC}"
+        fastlane_ruby_instructions
+    elif ! fastlane_ruby_is_new_enough; then
+        missing=1
+        echo -e "  ❌ ${ERROR_FONT}Ruby $(ruby -e 'print RUBY_VERSION') is too old, fastlane needs ${FASTLANE_MIN_RUBY} or newer${NC}"
+        fastlane_ruby_instructions
+    else
+        echo -e "  ✅ Ruby $(ruby -e 'print RUBY_VERSION') ($(command -v ruby))"
+        if command -v bundle >/dev/null 2>&1; then
+            echo -e "  ✅ Bundler $(bundle --version 2>/dev/null | awk '{print $NF}')"
+        else
+            missing=1
+            echo -e "  ❌ ${ERROR_FONT}Bundler is missing${NC}"
+            echo -e "     Install it with: gem install bundler"
+        fi
+    fi
+
+    if [ $missing -ne 0 ]; then
+        echo -e ""
+        echo -e "Install what is missing, then run this script again"
+        exit_message
+    fi
+    echo -e "  ✅ git, curl, openssl"
+}
+
+function fastlane_ruby_instructions() {
+    echo -e "     The Ruby that comes with macOS is too old for fastlane"
+    echo -e "     Install a newer Ruby with Homebrew:"
+    echo -e "       1. Install Homebrew from https://brew.sh"
+    echo -e "       2. In a new terminal, run: brew install ruby"
+    echo -e "     This script finds the Ruby from Homebrew by itself"
+}
+
+function fastlane_install() {
+    if [ ! -f Gemfile ]; then
+        echo -e "❌ ${ERROR_FONT}This version of ${APP_NAME} has no Gemfile, so it cannot be built with fastlane${NC}"
+        exit_message
+    fi
+    echo -e ""
+    echo -e "${INFO_FONT}Installing fastlane for ${APP_NAME}${NC}"
+    echo -e "  The first time this takes a few minutes"
+    if ! bundle install > "${FASTLANE_LOG_DIR}/bundle_install.log" 2>&1; then
+        echo -e "❌ ${ERROR_FONT}fastlane could not be installed${NC}"
+        echo -e ""
+        tail -15 "${FASTLANE_LOG_DIR}/bundle_install.log"
+        echo -e ""
+        echo -e "  The full log is saved to:"
+        echo -e "    ${FASTLANE_LOG_DIR}/bundle_install.log"
+        exit_message
+    fi
+    echo -e "✅ ${SUCCESS_FONT}fastlane is installed${NC}"
+}
+
+############################################################
+# Input helpers
+############################################################
+
+function fastlane_trim() {
+    local value="$1"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    printf '%s' "$value"
+}
+
+# The terminal input has closed, so no answer can come
+function fastlane_end_of_input() {
+    if [ -z "$1" ]; then
+        echo -e ""
+        exit_message
+    fi
+}
+
+# Sets FASTLANE_INPUT; an empty answer gives the default
+function fastlane_prompt() {
+    local label="$1"
+    local default="$2"
+    local answer
+    if [ -n "$default" ]; then
+        read -r -p "  ${label} [${default}]: " answer || fastlane_end_of_input "$answer"
+    else
+        read -r -p "  ${label}: " answer || fastlane_end_of_input "$answer"
+    fi
+    answer=$(fastlane_trim "$answer")
+    FASTLANE_INPUT="${answer:-$default}"
+}
+
+# Sets FASTLANE_INPUT without showing what is typed or pasted
+function fastlane_prompt_hidden() {
+    local label="$1"
+    local answer
+    read -r -s -p "  ${label}: " answer || fastlane_end_of_input "$answer"
+    echo -e ""
+    FASTLANE_INPUT=$(fastlane_trim "$answer")
+}
+
+function fastlane_masked() {
+    local value="$1"
+    if [ ${#value} -le 8 ]; then
+        printf '%s characters' "${#value}"
+    else
+        printf '%s…%s (%s characters)' "${value:0:4}" "${value: -4}" "${#value}"
+    fi
+}
+
+function fastlane_input_error() {
+    echo -e "  ❌ ${ERROR_FONT}$1${NC}"
+    shift
+    local line
+    for line in "$@"; do
+        echo -e "     $line"
+    done
+    echo -e ""
+}
+
+function fastlane_input_ok() {
+    echo -e "  ✅ $1"
+    echo -e ""
+}
+
+# Prints the value of a Ruby expression on the parsed JSON in file $1, d is the JSON
+function fastlane_json() {
+    ruby -rjson -e 'd = JSON.parse(File.read(ARGV[0])) rescue exit(1); v = eval(ARGV[1]) rescue nil; print v.is_a?(Array) ? v.join(" ") : v.to_s' "$1" "$2" 2>/dev/null
+}
+
+############################################################
+# App Store Connect and GitHub
+############################################################
+
+function fastlane_base64url() {
+    base64 | tr -d '=\n' | tr '+/' '-_'
+}
+
+function fastlane_asc_token() {
+    local now=$(date +%s)
+    local header=$(printf '{"alg":"ES256","kid":"%s","typ":"JWT"}' "$FASTLANE_KEY_ID" | fastlane_base64url)
+    local payload=$(printf '{"iss":"%s","iat":%d,"exp":%d,"aud":"appstoreconnect-v1"}' \
+        "$FASTLANE_ISSUER_ID" "$now" $((now + 600)) | fastlane_base64url)
+    # openssl signs in DER; a JWT needs the raw 32-byte r and s values
+    local signature=$(printf '%s' "${header}.${payload}" \
+        | openssl dgst -sha256 -sign <(printf '%s\n' "$FASTLANE_KEY") 2>/dev/null \
+        | openssl asn1parse -inform DER 2>/dev/null \
+        | awk -F: '/INTEGER/ { v = $NF; while (length(v) < 64) v = "0" v; print substr(v, length(v) - 63) }' \
+        | tr -d '\n' | xxd -r -p | fastlane_base64url)
+    printf '%s' "${header}.${payload}.${signature}"
+}
+
+# Usage: fastlane_asc_get path output_file; prints the HTTP status
+function fastlane_asc_get() {
+    printf 'header = "Authorization: Bearer %s"\n' "$(fastlane_asc_token)" \
+        | curl -s -K - -o "$2" -w '%{http_code}' "https://api.appstoreconnect.apple.com$1"
+}
+
+# Usage: fastlane_github_api method path output_file [json_data]; prints the HTTP status
+function fastlane_github_api() {
+    local data=()
+    [ -n "$4" ] && data=(--data "$4")
+    printf 'header = "Authorization: token %s"\n' "$GH_PAT" \
+        | curl -s -K - -X "$1" -H "Accept: application/vnd.github+json" \
+            -D "${3}.headers" -o "$3" -w '%{http_code}' "${data[@]}" "https://api.github.com$2"
+}
+
+function fastlane_asc_error_detail() {
+    fastlane_json "$1" 'd["errors"][0]["detail"]'
+}
+
+############################################################
+# The secrets, one at a time
+############################################################
+
+function fastlane_secrets_intro() {
+    section_separator
+    echo -e "${INFO_FONT}Enter the six secrets${NC}"
+    echo -e ""
+    echo -e "  These are the same secrets you use to build in a browser with GitHub"
+    echo -e "  Each secret is checked as soon as you enter it"
+    echo -e "  If you do not have them yet, see:"
+    echo -e "    Loop:       https://loopkit.github.io/loopdocs/browser/secrets/"
+    echo -e "    Trio:       https://triodocs.org/install/build/browser/intro-secrets/"
+    echo -e "    LoopFollow: https://loopfollowdocs.org/build/lf-browser-build/"
+    echo -e ""
+}
+
+# Prints the Team ID from a signing file of an earlier build with these scripts
+function fastlane_saved_team_id() {
+    cat ~/Downloads/Build*/*ConfigOverride.xcconfig 2>/dev/null \
+        | grep -E "^[[:space:]]*(LOOP_DEVELOPMENT_TEAM|LF_DEVELOPMENT_TEAM|DEVELOPER_TEAM)[[:space:]]*=" \
+        | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//' \
+        | grep -E "^[A-Z0-9]{10}$" | head -1
+}
+
+function fastlane_ask_teamid() {
+    local default="${TEAMID:-$(fastlane_saved_team_id)}"
+    while true; do
+        fastlane_prompt "TEAMID (your Apple Developer Team ID)" "$default"
+        if [[ "$FASTLANE_INPUT" =~ ^[A-Z0-9]{10}$ ]]; then
+            TEAMID="$FASTLANE_INPUT"
+            fastlane_input_ok "TEAMID has the right format"
+            return
+        fi
+        fastlane_input_error "TEAMID must be 10 characters, only capital letters and numbers" \
+            "Find it on https://developer.apple.com/account under Membership Details"
+        default=""
+    done
+}
+
+function fastlane_ask_issuer_id() {
+    local uuid_format='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    while true; do
+        fastlane_prompt "FASTLANE_ISSUER_ID (Issuer ID of the API key)" "$FASTLANE_ISSUER_ID"
+        if [[ "$FASTLANE_INPUT" =~ $uuid_format ]]; then
+            FASTLANE_ISSUER_ID="$FASTLANE_INPUT"
+            fastlane_input_ok "FASTLANE_ISSUER_ID has the right format"
+            return
+        fi
+        fastlane_input_error "FASTLANE_ISSUER_ID must look like 12345678-abcd-1234-abcd-123456789012" \
+            "Copy it from the Keys tab at ${URL_ASC_API_KEYS}"
+        FASTLANE_ISSUER_ID=""
+    done
+}
+
+function fastlane_key_is_valid() {
+    printf '%s\n' "$1" | openssl pkcs8 -nocrypt -topk8 >/dev/null 2>&1
+}
+
+function fastlane_ask_key() {
+    local answer line path
+    local key_file_name='^AuthKey_([A-Z0-9]{10})\.p8$'
+    echo -e "  FASTLANE_KEY is the API key file (AuthKey_XXXXXXXXXX.p8) you downloaded"
+    echo -e "    Drag the file into this window and hit return,"
+    echo -e "    or paste the whole text of the file and hit return"
+    if [ -n "$FASTLANE_KEY" ]; then
+        echo -e "    Hit return to keep the key you entered before"
+    fi
+    while true; do
+        read -r -p "  FASTLANE_KEY: " answer || fastlane_end_of_input "$answer"
+        answer=$(fastlane_trim "$answer")
+        FASTLANE_KEY_FILE_ID=""
+        if [ -z "$answer" ] && [ -n "$FASTLANE_KEY" ]; then
+            fastlane_input_ok "Keeping the key you entered before"
+            return
+        elif [[ "$answer" == "-----BEGIN"* ]]; then
+            local key="$answer"
+            while [[ "$key" != *"-----END PRIVATE KEY-----"* ]]; do
+                read -r line || break
+                key="${key}"$'\n'"$(fastlane_trim "$line")"
+            done
+            answer="$key"
+        else
+            # A dragged file arrives as a path with escaped spaces, sometimes in quotes
+            path="${answer//\\ / }"
+            path="${path#\'}"; path="${path%\'}"
+            path="${path#\"}"; path="${path%\"}"
+            path="${path/#\~/$HOME}"
+            if [ ! -f "$path" ]; then
+                fastlane_input_error "No file found at: ${path}"
+                continue
+            fi
+            answer=$(cat "$path")
+            local name=$(basename "$path")
+            if [[ "$name" =~ $key_file_name ]]; then
+                FASTLANE_KEY_FILE_ID="${BASH_REMATCH[1]}"
+            fi
+        fi
+        if fastlane_key_is_valid "$answer"; then
+            FASTLANE_KEY="$answer"
+            fastlane_input_ok "FASTLANE_KEY is a valid private key"
+            return
+        fi
+        fastlane_input_error "That is not a valid API key" \
+            "Use the .p8 file from the Keys tab at ${URL_ASC_API_KEYS}" \
+            "Apple lets you download it only once; if it is lost, create a new key"
+    done
+}
+
+function fastlane_ask_key_id() {
+    local default="${FASTLANE_KEY_FILE_ID:-$FASTLANE_KEY_ID}"
+    while true; do
+        fastlane_prompt "FASTLANE_KEY_ID (Key ID of the API key)" "$default"
+        if [[ "$FASTLANE_INPUT" =~ ^[A-Z0-9]{10}$ ]]; then
+            FASTLANE_KEY_ID="$FASTLANE_INPUT"
+            fastlane_input_ok "FASTLANE_KEY_ID has the right format"
+            return
+        fi
+        fastlane_input_error "FASTLANE_KEY_ID must be 10 characters, only capital letters and numbers" \
+            "Copy it from the Keys tab at ${URL_ASC_API_KEYS}"
+        default=""
+    done
+}
+
+# Checks the API key with App Store Connect, and the Team ID against the account
+# Returns 1 when the key is rejected, 2 when the Team ID does not match
+function fastlane_check_api_key() {
+    local response="${FASTLANE_TMP}/asc.json"
+    local status teams
+
+    echo -e "  Checking the API key with App Store Connect..."
+    status=$(fastlane_asc_get "/v1/bundleIds?limit=200&fields%5BbundleIds%5D=seedId" "$response")
+    case "$status" in
+        200)
+            teams=$(fastlane_json "$response" 'd["data"].map { |b| b["attributes"]["seedId"] }.uniq')
+            if [ -n "$teams" ] && [[ " $teams " != *" $TEAMID "* ]]; then
+                fastlane_input_error "No identifier in the account of the API key starts with TEAMID ${TEAMID}" \
+                    "The identifiers in that account start with: ${teams}" \
+                    "This usually means TEAMID is from another account" \
+                    "Some older accounts use a different prefix, then TEAMID can still be right"
+                FASTLANE_CHOICE=""
+                options=("Enter TEAMID again" "Keep TEAMID ${TEAMID}" "$(exit_or_return_menu)")
+                actions=("FASTLANE_CHOICE=again" "FASTLANE_CHOICE=keep" "exit_script")
+                menu_select "${options[@]}" "${actions[@]}"
+                echo -e ""
+                if [ "$FASTLANE_CHOICE" = "again" ]; then
+                    return 2
+                fi
+            fi
+            fastlane_input_ok "App Store Connect accepted the API key"
+            return 0
+            ;;
+        401)
+            fastlane_input_error "App Store Connect did not accept the API key" \
+                "Check that FASTLANE_ISSUER_ID, FASTLANE_KEY_ID and FASTLANE_KEY belong together" \
+                "and that the key is not revoked: ${URL_ASC_API_KEYS}"
+            ;;
+        403)
+            fastlane_input_error "App Store Connect refused the request" \
+                "$(fastlane_asc_error_detail "$response")" \
+                "The key needs the Admin role, and all agreements must be accepted:" \
+                "https://appstoreconnect.apple.com/business"
+            ;;
+        *)
+            fastlane_input_error "Could not reach App Store Connect (status ${status})" \
+                "Check the internet connection"
+            ;;
+    esac
+    return 1
+}
+
+function fastlane_ask_api_key() {
+    local result
+    fastlane_ask_issuer_id
+    fastlane_ask_key
+    fastlane_ask_key_id
+    while true; do
+        fastlane_check_api_key
+        result=$?
+        if [ $result -eq 0 ]; then
+            return
+        elif [ $result -eq 2 ]; then
+            fastlane_ask_teamid
+        else
+            fastlane_retry_or_exit "Enter the API key again"
+            fastlane_ask_issuer_id
+            fastlane_ask_key
+            fastlane_ask_key_id
+        fi
+    done
+}
+
+function fastlane_retry_or_exit() {
+    options=("$1" "$(exit_or_return_menu)")
+    actions=("do_continue" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+    echo -e ""
+}
+
+# Returns 0 when the token works, and sets GITHUB_LOGIN
+function fastlane_check_gh_pat() {
+    local response="${FASTLANE_TMP}/github_user.json"
+    local status scopes
+    local repo_scope='(^|[ ,])repo($|,)'
+
+    echo -e "  Checking the token with GitHub..."
+    status=$(fastlane_github_api GET /user "$response")
+    case "$status" in
+        200)
+            GITHUB_LOGIN=$(fastlane_json "$response" 'd["login"]')
+            scopes=$(grep -i '^x-oauth-scopes:' "${response}.headers" | cut -d ' ' -f2- | tr -d '\r')
+            if [[ "$GH_PAT" == ghp_* ]] && [[ ! "$scopes" =~ $repo_scope ]]; then
+                fastlane_input_error "The token works, but it does not have the repo scope" \
+                    "fastlane needs repo to use your Match-Secrets repository" \
+                    "Edit the token at ${URL_GITHUB_TOKENS} and select repo and workflow"
+                return 1
+            fi
+            fastlane_input_ok "GitHub accepted the token for ${GITHUB_LOGIN}"
+            return 0
+            ;;
+        401)
+            fastlane_input_error "GitHub did not accept the token" \
+                "Check that it is copied correctly and has not expired:" \
+                "${URL_GITHUB_TOKENS}"
+            ;;
+        *)
+            fastlane_input_error "Could not reach GitHub (status ${status})" \
+                "Check the internet connection"
+            ;;
+    esac
+    return 1
+}
+
+function fastlane_ask_gh_pat() {
+    local token_format='^(ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{82})$'
+    while true; do
+        fastlane_prompt_hidden "GH_PAT (GitHub personal access token, hidden while you type or paste)"
+        if [ -z "$FASTLANE_INPUT" ]; then
+            continue
+        fi
+        if [[ ! "$FASTLANE_INPUT" =~ $token_format ]]; then
+            echo -e "  ${INFO_FONT}That does not look like a GitHub token ($(fastlane_masked "$FASTLANE_INPUT"))${NC}"
+            echo -e "     A token usually starts with ghp_ or github_pat_; asking GitHub anyway"
+        fi
+        GH_PAT="$FASTLANE_INPUT"
+        if fastlane_check_gh_pat; then
+            return
+        fi
+    done
+}
+
+# Returns 0 when Match-Secrets exists, is private and the token can write to it
+#   1 when it is missing, 2 for any other problem. Sets MATCH_SECRETS_EMPTY
+function fastlane_check_match_secrets() {
+    local response="${FASTLANE_TMP}/match_secrets.json"
+    local status
+
+    status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets" "$response")
+    if [ "$status" = "404" ]; then
+        return 1
+    elif [ "$status" != "200" ]; then
+        fastlane_input_error "Could not look up ${MATCH_OWNER}/Match-Secrets on GitHub (status ${status})"
+        return 2
+    fi
+    if [ "$(fastlane_json "$response" 'd["private"]')" != "true" ]; then
+        fastlane_input_error "github.com/${MATCH_OWNER}/Match-Secrets is public" \
+            "It holds your signing certificates and must be private" \
+            "Change it to private in the repository settings, then run this script again"
+        exit_message
+    fi
+    if [ "$(fastlane_json "$response" 'd["permissions"]["push"]')" != "true" ]; then
+        fastlane_input_error "The token cannot write to ${MATCH_OWNER}/Match-Secrets" \
+            "Give the token access to that repository at ${URL_GITHUB_TOKENS}"
+        return 2
+    fi
+    status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets/commits?per_page=1" "$response")
+    if [ "$status" = "409" ]; then
+        MATCH_SECRETS_EMPTY=1
+    else
+        MATCH_SECRETS_EMPTY=0
+    fi
+    fastlane_input_ok "Found the private repository ${MATCH_OWNER}/Match-Secrets"
+    return 0
+}
+
+function fastlane_create_match_secrets() {
+    local response="${FASTLANE_TMP}/create_match_secrets.json"
+    local path="/user/repos"
+    local status
+    if [ "$MATCH_OWNER" != "$GITHUB_LOGIN" ]; then
+        path="/orgs/${MATCH_OWNER}/repos"
+    fi
+    status=$(fastlane_github_api POST "$path" "$response" '{"name":"Match-Secrets","private":true}')
+    if [ "$status" != "201" ]; then
+        fastlane_input_error "Could not create ${MATCH_OWNER}/Match-Secrets (status ${status})" \
+            "$(fastlane_json "$response" 'd["message"]')" \
+            "Create a private repository named Match-Secrets on github.com, then try again"
+    fi
+}
+
+function fastlane_enter_match_owner() {
+    fastlane_prompt "GitHub account or organization that has Match-Secrets" ""
+    if [ -n "$FASTLANE_INPUT" ]; then
+        MATCH_OWNER="$FASTLANE_INPUT"
+    fi
+}
+
+# Prints the organizations, one per line, where the token can see a Match-Secrets repository
+function fastlane_match_secrets_orgs() {
+    local response="${FASTLANE_TMP}/org_repos.json"
+    local page=1
+    local status
+    while [ $page -le 10 ]; do
+        status=$(fastlane_github_api GET "/user/repos?affiliation=organization_member&per_page=100&page=${page}" "$response")
+        [ "$status" = "200" ] || return
+        ruby -rjson -e 'JSON.parse(File.read(ARGV[0])).each { |r| puts r["owner"]["login"] if r["name"].casecmp?("Match-Secrets") }' \
+            "$response" 2>/dev/null
+        [ "$(fastlane_json "$response" 'd.length')" = "100" ] || return
+        page=$((page + 1))
+    done
+}
+
+# Sets MATCH_OWNER to an organization that has Match-Secrets; the user picks when there are several
+function fastlane_find_match_owner_in_orgs() {
+    local orgs=()
+    local org
+    while read -r org; do
+        [ -n "$org" ] && orgs+=("$org")
+    done < <(fastlane_match_secrets_orgs | sort -u)
+
+    if [ ${#orgs[@]} -eq 0 ]; then
+        return 1
+    fi
+    if [ ${#orgs[@]} -eq 1 ]; then
+        MATCH_OWNER="${orgs[0]}"
+        return 0
+    fi
+    echo -e "  ${INFO_FONT}Match-Secrets was found in more than one GitHub organization${NC}"
+    echo -e "    Pick the organization that has the fork you build from"
+    echo -e ""
+    options=()
+    actions=()
+    for org in "${orgs[@]}"; do
+        options+=("Use ${org}/Match-Secrets")
+        actions+=("MATCH_OWNER=${org}")
+    done
+    options+=("Use Match-Secrets in another GitHub account or organization" "$(exit_or_return_menu)")
+    actions+=("fastlane_enter_match_owner" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+    echo -e ""
+    return 0
+}
+
+function fastlane_ask_match_owner() {
+    local result
+    local searched_orgs=0
+    MATCH_OWNER="${MATCH_OWNER:-$GITHUB_LOGIN}"
+    echo -e "  Looking for the Match-Secrets repository..."
+    while true; do
+        fastlane_check_match_secrets
+        result=$?
+        if [ $result -eq 0 ]; then
+            return
+        fi
+        if [ $result -eq 1 ] && [ $searched_orgs -eq 0 ]; then
+            searched_orgs=1
+            echo -e "  No Match-Secrets in github.com/${MATCH_OWNER}, looking in your organizations..."
+            if fastlane_find_match_owner_in_orgs; then
+                continue
+            fi
+        fi
+        if [ $result -eq 1 ]; then
+            echo -e "  ${INFO_FONT}There is no Match-Secrets repository in github.com/${MATCH_OWNER}${NC}"
+            echo -e "    fastlane keeps your signing certificates there, encrypted with MATCH_PASSWORD"
+            echo -e "    If you build in a browser, it is in the account or organization that has your fork"
+            echo -e ""
+            options=("Create a private Match-Secrets for ${MATCH_OWNER}" \
+                "Use Match-Secrets in another GitHub account or organization" \
+                "$(exit_or_return_menu)")
+            actions=("fastlane_create_match_secrets" "fastlane_enter_match_owner" "exit_script")
+        else
+            options=("Check again" \
+                "Use Match-Secrets in another GitHub account or organization" \
+                "$(exit_or_return_menu)")
+            actions=("do_continue" "fastlane_enter_match_owner" "exit_script")
+        fi
+        menu_select "${options[@]}" "${actions[@]}"
+        echo -e ""
+    done
+}
+
+# Replaces the secrets in fastlane output with ********, so the logs can be shared
+function fastlane_hide_secrets() {
+    GH_PAT="$GH_PAT" \
+    MATCH_PASSWORD="$MATCH_PASSWORD" \
+    FASTLANE_KEY="$FASTLANE_KEY" \
+    MATCH_OWNER="$MATCH_OWNER" \
+        ruby -e '
+            $stdout.sync = true
+            pat = ENV["GH_PAT"].to_s
+            secrets = [pat, ENV["MATCH_PASSWORD"].to_s, ["#{ENV["MATCH_OWNER"]}:#{pat}"].pack("m0")]
+            secrets += ENV["FASTLANE_KEY"].to_s.lines.map(&:strip).reject { |l| l.start_with?("-----") }
+            secrets = secrets.reject { |s| s.length < 4 }.uniq.sort_by { |s| -s.length }
+            $stdin.each_line do |line|
+                line = line.scrub
+                secrets.each { |s| line = line.gsub(s, "********") }
+                print line.gsub(/(authorization:\s*(basic|bearer|token)\s+)[^\s\x27"]+/i, "\\1********")
+            end'
+}
+
+# Runs a lane with the secrets in its environment, shows each fastlane step
+#   and saves the full output to the log file. Returns the exit status of fastlane
+function fastlane_run_lane() {
+    local lane="$1"
+    local log="$2"
+    local line
+    TEAMID="$TEAMID" \
+    FASTLANE_ISSUER_ID="$FASTLANE_ISSUER_ID" \
+    FASTLANE_KEY_ID="$FASTLANE_KEY_ID" \
+    FASTLANE_KEY="$FASTLANE_KEY" \
+    GH_PAT="$GH_PAT" \
+    MATCH_PASSWORD="$MATCH_PASSWORD" \
+    GITHUB_REPOSITORY_OWNER="$MATCH_OWNER" \
+    GITHUB_WORKSPACE="$(pwd)" \
+    FASTLANE_SKIP_UPDATE_CHECK=1 \
+    FASTLANE_HIDE_CHANGELOG=1 \
+    FASTLANE_DISABLE_COLORS=1 \
+    LC_ALL=en_US.UTF-8 \
+    LANG=en_US.UTF-8 \
+        bundle exec fastlane "$lane" < /dev/null 2>&1 | fastlane_hide_secrets | tee "$log" | while IFS= read -r line; do
+            case "$line" in
+                *"--- Step: "*)
+                    line="${line##*--- Step: }"
+                    echo -e "    ${line% ---}"
+                    ;;
+            esac
+        done
+    return ${PIPESTATUS[0]}
+}
+
+function fastlane_show_errors() {
+    local log="$1"
+    echo -e ""
+    grep -E "\[!\]|error:|ERROR|Error:" "$log" | grep -v "^\s*$" | sort -u | head -20
+    echo -e ""
+    if grep -q -e "required agreement" -e "license agreement" "$log"; then
+        echo -e "  ${INFO_FONT}Apple needs you to accept an updated agreement${NC}"
+        echo -e "    Accept it at https://developer.apple.com/account"
+        echo -e "    and at https://appstoreconnect.apple.com/business"
+        echo -e "    then wait a few minutes and run this script again"
+        echo -e ""
+    fi
+    echo -e "  The full log is saved to:"
+    echo -e "    ${log}"
+}
+
+# Returns 0 when MATCH_PASSWORD decrypts a certificate in Match-Secrets, 1 when it does not,
+#   2 when there is no certificate to check it with or GitHub cannot be reached
+function fastlane_check_match_password() {
+    local tree="${FASTLANE_TMP}/match_tree.json"
+    local file="${FASTLANE_TMP}/match_cert.json"
+    local branch path status
+    # match keeps the certificates in the master branch
+    for branch in master main; do
+        status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets/git/trees/${branch}?recursive=1" "$tree")
+        [ "$status" = "200" ] && break
+    done
+    [ "$status" = "200" ] || return 2
+    path=$(fastlane_json "$tree" "d['tree'].map { |f| f['path'] }.find { |p| p.start_with?('certs/') && p.end_with?('.cer') }")
+    [ -n "$path" ] || return 2
+    status=$(fastlane_github_api GET "/repos/${MATCH_OWNER}/Match-Secrets/contents/${path}?ref=${branch}" "$file")
+    [ "$status" = "200" ] || return 2
+
+    # The same decryption as fastlane match (match/lib/match/encryption/encryption.rb)
+    MATCH_PASSWORD="$MATCH_PASSWORD" ruby -rjson -ropenssl -e '
+        def certificate(der)
+            OpenSSL::X509::Certificate.new(der.to_s) rescue nil
+        end
+        begin
+            stored = JSON.parse(File.read(ARGV[0]))["content"].unpack1("m").unpack1("m")
+            password = ENV["MATCH_PASSWORD"]
+            if stored.start_with?("match_encrypted_v2__")
+                salt, tag, data = stored[20..27], stored[28..43], stored[44..-1]
+                k = OpenSSL::KDF.pbkdf2_hmac(password, salt: salt, iterations: 10_000, length: 68, hash: "sha256")
+                cipher = OpenSSL::Cipher.new("aes-256-gcm").decrypt
+                cipher.key = k[0..31]
+                cipher.iv = k[32..43]
+                cipher.auth_data = k[44..-1]
+                cipher.auth_tag = tag
+                der = cipher.update(data) + cipher.final
+            else
+                salt, data = stored[8..15], stored[16..-1]
+                der = ["MD5", "SHA256"].map { |hash|
+                    begin
+                        cipher = OpenSSL::Cipher.new("aes-256-cbc").decrypt
+                        cipher.pkcs5_keyivgen(password, salt, 1, hash)
+                        cipher.update(data) + cipher.final
+                    rescue
+                        nil
+                    end
+                }.find { |d| certificate(d) }
+            end
+            exit(certificate(der) ? 0 : 1)
+        rescue StandardError
+            exit 1
+        end' "$file"
+}
+
+function fastlane_report_unchecked_match_password() {
+    echo -e "  ${INFO_FONT}MATCH_PASSWORD could not be checked now${NC}"
+    echo -e "    Match-Secrets has no certificate yet, or GitHub could not be reached"
+    echo -e "    fastlane uses it when it gets the certificate"
+}
+
+function fastlane_ask_match_password() {
+    local result
+    while true; do
+        fastlane_prompt_hidden "MATCH_PASSWORD (hidden while you type or paste)"
+        [ -z "$FASTLANE_INPUT" ] && continue
+        MATCH_PASSWORD="$FASTLANE_INPUT"
+
+        if [ "$MATCH_SECRETS_EMPTY" = "1" ]; then
+            echo -e "  Match-Secrets is empty, so this becomes the password for your certificates"
+            echo -e "  Keep it somewhere safe; every build with these secrets needs it"
+            fastlane_prompt_hidden "Type MATCH_PASSWORD again"
+            if [ "$FASTLANE_INPUT" != "$MATCH_PASSWORD" ]; then
+                fastlane_input_error "The two passwords are not the same"
+                continue
+            fi
+            fastlane_input_ok "MATCH_PASSWORD is set"
+            return
+        fi
+
+        fastlane_check_match_password
+        result=$?
+        if [ $result -eq 0 ]; then
+            fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
+            return
+        elif [ $result -eq 2 ]; then
+            fastlane_report_unchecked_match_password
+            return
+        fi
+        fastlane_input_error "MATCH_PASSWORD cannot open Match-Secrets" \
+            "Use the password you chose the first time you built with these secrets"
+    done
+}
+
+############################################################
+# Saved secrets
+############################################################
+
+function fastlane_keychain_read() {
+    security find-generic-password -s "$FASTLANE_KEYCHAIN_SERVICE" -a "$1" -w 2>/dev/null
+}
+
+function fastlane_load_saved_secrets() {
+    local name value
+    for name in $FASTLANE_SECRET_NAMES; do
+        value=$(fastlane_keychain_read "$name") || return 1
+        [ -z "$value" ] && return 1
+        if [ "$name" = "FASTLANE_KEY" ]; then
+            value=$(printf '%s' "$value" | base64 -D)
+        fi
+        eval "$name=\"\$value\""
+    done
+    return 0
+}
+
+function fastlane_save_secrets() {
+    local name value
+    for name in $FASTLANE_SECRET_NAMES; do
+        value="${!name}"
+        if [ "$name" = "FASTLANE_KEY" ]; then
+            value=$(printf '%s' "$value" | base64 | tr -d '\n')
+        fi
+        security add-generic-password -U -s "$FASTLANE_KEYCHAIN_SERVICE" -a "$name" -w "$value" >/dev/null 2>&1 || {
+            fastlane_input_error "Could not save ${name} in the keychain"
+            return
+        }
+    done
+    echo -e "✅ ${SUCCESS_FONT}The secrets are saved in your login keychain${NC}"
+    echo -e "  To remove them, open Keychain Access and search for ${FASTLANE_KEYCHAIN_SERVICE}"
+}
+
+function fastlane_offer_to_save() {
+    section_divider
+    echo -e "${INFO_FONT}Save the secrets for next time?${NC}"
+    echo -e "  They are saved in the login keychain on this Mac"
+    echo -e "  and used for Loop, Trio and LoopFollow"
+    echo -e ""
+    options=("Save the secrets" "Do not save")
+    actions=("fastlane_save_secrets" "do_continue")
+    menu_select "${options[@]}" "${actions[@]}"
+}
+
+function fastlane_use_saved_secrets() {
+    FASTLANE_SECRETS_SOURCE="saved"
+}
+
+function fastlane_enter_new_secrets() {
+    FASTLANE_SECRETS_SOURCE="new"
+}
+
+# Checks saved secrets, and asks again only for those that fail
+function fastlane_check_saved_secrets() {
+    local result
+    section_separator
+    echo -e "${INFO_FONT}Checking the saved secrets${NC}"
+    echo -e ""
+    if [[ ! "$TEAMID" =~ ^[A-Z0-9]{10}$ ]]; then
+        fastlane_ask_teamid
+    fi
+    while true; do
+        fastlane_check_api_key
+        result=$?
+        if [ $result -eq 0 ]; then
+            break
+        elif [ $result -eq 2 ]; then
+            fastlane_ask_teamid
+        else
+            fastlane_ask_issuer_id
+            fastlane_ask_key
+            fastlane_ask_key_id
+        fi
+    done
+    if ! fastlane_check_gh_pat; then
+        fastlane_ask_gh_pat
+    fi
+    fastlane_ask_match_owner
+
+    if [ "$MATCH_SECRETS_EMPTY" = "1" ]; then
+        fastlane_input_ok "MATCH_PASSWORD is set"
+        return
+    fi
+    fastlane_check_match_password
+    case $? in
+        0)
+            fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
+            ;;
+        1)
+            fastlane_input_error "The saved MATCH_PASSWORD cannot open Match-Secrets"
+            fastlane_ask_match_password
+            ;;
+        *)
+            fastlane_report_unchecked_match_password
+            ;;
+    esac
+}
+
+function fastlane_get_secrets() {
+    TEAMID=""; FASTLANE_ISSUER_ID=""; FASTLANE_KEY_ID=""; FASTLANE_KEY=""
+    GH_PAT=""; MATCH_PASSWORD=""; MATCH_OWNER=""
+    FASTLANE_SECRETS_SOURCE="new"
+
+    if fastlane_load_saved_secrets; then
+        section_separator
+        echo -e "${INFO_FONT}Saved secrets found${NC}"
+        echo -e "  TEAMID:        ${TEAMID}"
+        echo -e "  Match-Secrets: github.com/${MATCH_OWNER}/Match-Secrets"
+        echo -e ""
+        options=("Use the saved secrets" "Enter the secrets again" "$(exit_or_return_menu)")
+        actions=("fastlane_use_saved_secrets" "fastlane_enter_new_secrets" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+    fi
+
+    if [ "$FASTLANE_SECRETS_SOURCE" = "saved" ]; then
+        fastlane_check_saved_secrets
+        fastlane_save_secrets > /dev/null
+        return
+    fi
+
+    fastlane_secrets_intro
+    fastlane_ask_teamid
+    fastlane_ask_api_key
+    fastlane_ask_gh_pat
+    fastlane_ask_match_owner
+    fastlane_ask_match_password
+    fastlane_offer_to_save
+}
+
+############################################################
+# Signing file, identifiers and app record
+############################################################
+
+function fastlane_update_signing_file() {
+    sed -i '' "s/^\(${DEV_TEAM_SETTING_NAME}[[:space:]]*=[[:space:]]*\).*/\1${TEAMID}/" "${OVERRIDE_FULLPATH}"
+    echo -e "✅ ${SUCCESS_FONT}Updated ${OVERRIDE_FULLPATH}${NC}"
+}
+
+function fastlane_check_signing_file() {
+    local team_id=$(testflight_team_id)
+    if [ -z "$team_id" ] || [ "$team_id" = "$TEAMID" ]; then
+        return
+    fi
+    section_divider
+    echo -e "❌ ${ERROR_FONT}The signing file has a different Team ID than TEAMID${NC}"
+    echo -e "  ${OVERRIDE_FULLPATH}"
+    echo -e "    has ${DEV_TEAM_SETTING_NAME} = ${team_id}"
+    echo -e "  TEAMID is ${TEAMID}"
+    echo -e ""
+    echo -e "  Both must be the same for the build to work"
+    echo -e ""
+    options=("Change the signing file to ${TEAMID}" "$(exit_or_return_menu)")
+    actions=("fastlane_update_signing_file" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+}
+
+function fastlane_add_identifiers() {
+    local log="${FASTLANE_LOG_DIR}/identifiers.log"
+    echo -e ""
+    echo -e "${INFO_FONT}Adding the identifiers for ${APP_NAME}${NC}"
+    if ! fastlane_run_lane identifiers "$log"; then
+        echo -e "❌ ${ERROR_FONT}Adding the identifiers failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+    echo -e "✅ ${SUCCESS_FONT}The identifiers are added${NC}"
+    echo -e ""
+    echo -e "${INFO_FONT}Next, add the App Group to the identifiers${NC}"
+    echo -e "  This is done once, on the Apple Developer website"
+    echo -e "  Follow the steps to configure the identifiers here:"
+    echo -e "    ${FASTLANE_DOCS_IDENTIFIERS}"
+    echo -e ""
+    return_when_ready
+}
+
+function fastlane_check_app_setup() {
+    local response="${FASTLANE_TMP}/app.json"
+    local status count
+
+    section_separator
+    echo -e "${INFO_FONT}Checking that ${APP_NAME} is set up in your Apple Developer account${NC}"
+    echo -e "  Bundle ID: ${FASTLANE_BUNDLE_ID}"
+    echo -e ""
+
+    status=$(fastlane_asc_get "/v1/bundleIds?filter%5Bidentifier%5D=${FASTLANE_BUNDLE_ID}&fields%5BbundleIds%5D=identifier" "$response")
+    count=$(fastlane_json "$response" "d['data'].count { |b| b['attributes']['identifier'] == '${FASTLANE_BUNDLE_ID}' }")
+    if [ "$status" = "200" ] && [ "$count" = "0" ]; then
+        echo -e "  The identifiers for ${APP_NAME} are not in your account yet"
+        echo -e "  This is a one-time step for each app"
+        echo -e ""
+        options=("Add the identifiers" "$(exit_or_return_menu)")
+        actions=("fastlane_add_identifiers" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+    elif [ "$status" = "200" ]; then
+        fastlane_input_ok "The identifiers are in your account"
+    fi
+
+    while true; do
+        status=$(fastlane_asc_get "/v1/apps?filter%5BbundleId%5D=${FASTLANE_BUNDLE_ID}&fields%5Bapps%5D=name,bundleId" "$response")
+        count=$(fastlane_json "$response" "d['data'].count { |a| a['attributes']['bundleId'] == '${FASTLANE_BUNDLE_ID}' }")
+        if [ "$status" = "200" ] && [ "$count" != "0" ]; then
+            fastlane_input_ok "The app is in App Store Connect: $(fastlane_json "$response" "d['data'].find { |a| a['attributes']['bundleId'] == '${FASTLANE_BUNDLE_ID}' }['attributes']['name']")"
+            return
+        fi
+        if [ "$status" != "200" ]; then
+            fastlane_input_error "Could not look up the app in App Store Connect (status ${status})" \
+                "$(fastlane_asc_error_detail "$response")"
+            fastlane_retry_or_exit "Check again"
+            continue
+        fi
+        echo -e "  ${INFO_FONT}${APP_NAME} is not in App Store Connect yet${NC}"
+        echo -e "  Create it once on https://appstoreconnect.apple.com/apps"
+        echo -e "    Click the + and choose New App"
+        echo -e "    Platform: iOS"
+        echo -e "    Name: must be unique in the whole App Store, for example ${APP_NAME}-${TEAMID}"
+        echo -e "    Bundle ID: the one that ends in ${FASTLANE_BUNDLE_ID#*${TEAMID}}"
+        echo -e "    SKU: anything, for example 123"
+        echo -e "    User Access: Full Access"
+        echo -e "  Step by step:"
+        echo -e "    ${FASTLANE_DOCS_CREATE_APP}"
+        echo -e ""
+        fastlane_retry_or_exit "Check again"
+    done
+}
+
+############################################################
+# Certificates, build and upload
+############################################################
+
+function fastlane_nuke_and_create_certs() {
+    local log="${FASTLANE_LOG_DIR}/nuke_certs.log"
+    echo -e "${INFO_FONT}Revoking the old certificate${NC}"
+    if ! fastlane_run_lane nuke_certs "$log"; then
+        echo -e "❌ ${ERROR_FONT}Revoking the certificate failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+    log="${FASTLANE_LOG_DIR}/certs.log"
+    echo -e "${INFO_FONT}Creating a new certificate${NC}"
+    if ! fastlane_run_lane certs "$log"; then
+        echo -e "❌ ${ERROR_FONT}Creating the certificate failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+}
+
+function fastlane_certs() {
+    local log="${FASTLANE_LOG_DIR}/certs.log"
+
+    section_separator
+    echo -e "${INFO_FONT}Getting the certificate and profiles from Match-Secrets${NC}"
+    echo -e "  macOS can ask for permission to use the certificate"
+    echo -e "    If it does, enter the password you use to log in to this Mac"
+    echo -e "    and click Always Allow"
+    echo -e ""
+    if fastlane_run_lane certs "$log"; then
+        echo -e "✅ ${SUCCESS_FONT}The certificate and profiles are ready${NC}"
+        return
+    fi
+
+    echo -e ""
+    echo -e "${INFO_FONT}Checking whether the certificate needs to be renewed${NC}"
+    rm -f fastlane/new_certificate_needed.txt new_certificate_needed.txt
+    fastlane_run_lane check_and_renew_certificates "${FASTLANE_LOG_DIR}/check_certificates.log"
+    if [ "$(cat fastlane/new_certificate_needed.txt new_certificate_needed.txt 2>/dev/null)" != "true" ]; then
+        echo -e "❌ ${ERROR_FONT}Getting the certificate failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+
+    section_divider
+    echo -e "${INFO_FONT}Your distribution certificate has expired or is missing${NC}"
+    echo -e "  fastlane can revoke it and create a new one,"
+    echo -e "    as the Create Certificates action does in a browser build"
+    echo -e "  This revokes the distribution certificate for every app"
+    echo -e "    built with these secrets, not only ${APP_NAME}"
+    echo -e "  Apps already installed from TestFlight keep working"
+    echo -e "  New builds of those apps use the new certificate"
+    echo -e ""
+    options=("Create a new certificate" "$(exit_or_return_menu)")
+    actions=("fastlane_nuke_and_create_certs" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+    echo -e "✅ ${SUCCESS_FONT}The certificate and profiles are ready${NC}"
+}
+
+function fastlane_build_and_upload() {
+    local log="${FASTLANE_LOG_DIR}/build.log"
+
+    section_separator
+    echo -e "${INFO_FONT}Building ${APP_NAME} with fastlane${NC}"
+    echo -e "  This usually takes 10 to 30 minutes"
+    echo -e "  The full build log is saved to:"
+    echo -e "    ${log}"
+    echo -e ""
+    if ! fastlane_run_lane "$FASTLANE_BUILD_LANE" "$log"; then
+        echo -e "❌ ${ERROR_FONT}The build failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+    echo -e "✅ ${SUCCESS_FONT}Build succeeded${NC}"
+    echo -e ""
+
+    log="${FASTLANE_LOG_DIR}/upload.log"
+    echo -e "${INFO_FONT}Uploading ${APP_NAME} to TestFlight${NC}"
+    if ! fastlane_run_lane release "$log"; then
+        echo -e "❌ ${ERROR_FONT}The upload failed${NC}"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+    echo -e "✅ ${SUCCESS_FONT}Upload succeeded${NC}"
+    echo -e ""
+    testflight_next_steps
+}
+
+function fastlane_make_tmp() {
+    FASTLANE_TMP=$(mktemp -d)
+    trap 'rm -rf "${FASTLANE_TMP}"' EXIT
+}
+
+# Called by BuildWithSecrets.sh before the user picks the app
+function fastlane_prepare_secrets() {
+    fastlane_make_tmp
+    fastlane_check_prerequisites
+    return_when_ready
+    fastlane_get_secrets
+    export $FASTLANE_SECRET_NAMES
+}
+
+# Called by the BuildXXX script from the folder of the downloaded repository,
+#   with the secrets exported by BuildWithSecrets.sh
+function upload_to_testflight_with_secrets() {
+    local name
+    for name in $FASTLANE_SECRET_NAMES; do
+        if [ -z "${!name}" ]; then
+            echo -e "❌ ${ERROR_FONT}${name} is missing${NC}"
+            echo -e "  Build with the six secrets from BuildWithSecrets.sh"
+            exit_message
+        fi
+    done
+
+    FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
+    mkdir -p "${FASTLANE_LOG_DIR}"
+    fastlane_make_tmp
+    export BUNDLE_PATH="${BUILD_DIR}/fastlane_gems"
+    fastlane_use_homebrew_ruby
+
+    fastlane_install
+    fastlane_check_signing_file
+    FASTLANE_BUNDLE_ID=$(printf "$FASTLANE_BUNDLE_ID_FORMAT" "$TEAMID")
+    fastlane_check_app_setup
+    fastlane_certs
+    fastlane_build_and_upload
+}
+
+############################################################
+# End of fastlane functions
+############################################################
+# *** End of inlined file: inline_functions/fastlane_functions.sh ***
+
+
+# Set default values only if they haven't been defined as environment variables
+: ${SCRIPT_BRANCH:="main"}
+
+############################################################
+# The apps that can be built with the six secrets
+############################################################
+
+SECRETS_APPS=("Loop" "Trio" "LoopFollow" "LoopFollow_Second" "LoopFollow_Third")
+SECRETS_LABELS=("Loop" "Trio" "LoopFollow" "Second LoopFollow" "Third LoopFollow")
+SECRETS_BUNDLE_IDS=("com.%s.loopkit.Loop" "org.nightscout.%s.trio" "com.%s.LoopFollow" \
+    "com.%s.LoopFollow.Second" "com.%s.LoopFollow.Third")
+SECRETS_SCRIPTS=("BuildLoop.sh" "BuildTrio.sh" "BuildLoopFollow.sh" "BuildLoopFollow.sh" "BuildLoopFollow.sh")
+SECRETS_HAS_DEV=("1" "1" "1" "0" "0")
+
+# Sets SECRETS_APP_NAMES to the App Store Connect name of each app, empty when it is not there
+function secrets_find_apps() {
+    local response="${FASTLANE_TMP}/apps.json"
+    local status bundle_id i
+    SECRETS_APP_NAMES=()
+    status=$(fastlane_asc_get "/v1/apps?limit=200&fields%5Bapps%5D=name,bundleId" "$response")
+    if [ "$status" != "200" ]; then
+        fastlane_input_error "Could not get your apps from App Store Connect (status ${status})" \
+            "$(fastlane_asc_error_detail "$response")"
+    fi
+    for i in "${!SECRETS_APPS[@]}"; do
+        bundle_id=$(printf "${SECRETS_BUNDLE_IDS[$i]}" "$TEAMID")
+        SECRETS_APP_NAMES[$i]=$(fastlane_json "$response" \
+            "d['data'].select { |a| a['attributes']['bundleId'] == '${bundle_id}' }.map { |a| a['attributes']['name'] }.first.to_s")
+    done
+}
+
+function secrets_choose_app() {
+    local i
+    SECRETS_INDEX=""
+    secrets_find_apps
+
+    section_separator
+    echo -e "${INFO_FONT}Choose the app to build and upload to TestFlight${NC}"
+    echo -e ""
+    echo -e "  The apps already in your App Store Connect account come first,"
+    echo -e "    with the name they have there"
+    echo -e "  The script helps you set up a new app before it is built"
+    echo -e ""
+    options=()
+    actions=()
+    for i in "${!SECRETS_APPS[@]}"; do
+        if [ -n "${SECRETS_APP_NAMES[$i]}" ]; then
+            options+=("${SECRETS_LABELS[$i]} (${SECRETS_APP_NAMES[$i]})")
+            actions+=("SECRETS_INDEX=$i")
+        fi
+    done
+    for i in "${!SECRETS_APPS[@]}"; do
+        if [ -z "${SECRETS_APP_NAMES[$i]}" ]; then
+            options+=("${SECRETS_LABELS[$i]} (new app)")
+            actions+=("SECRETS_INDEX=$i")
+        fi
+    done
+    options+=("$(exit_or_return_menu)")
+    actions+=("exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+}
+
+function secrets_choose_branch() {
+    local label="${SECRETS_LABELS[$SECRETS_INDEX]}"
+    FASTLANE_BRANCH="main"
+    if [ "${SECRETS_HAS_DEV[$SECRETS_INDEX]}" != "1" ]; then
+        return
+    fi
+    section_divider
+    echo -e "${INFO_FONT}Choose the branch of ${label}${NC}"
+    echo -e "  ${label} main is recommended"
+    echo -e "  Choose dev only if you follow the development of ${label}"
+    echo -e "    and are prepared to build often"
+    echo -e ""
+    options=("${label} main" "${label} dev" "$(exit_or_return_menu)")
+    actions=("FASTLANE_BRANCH=main" "FASTLANE_BRANCH=dev" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+}
+
+############################################################
+# Check the computer and the secrets, then build the apps the user picks
+############################################################
+
+open_source_warning
+
+section_separator
+echo -e "${INFO_FONT}Build with the six secrets${NC}"
+echo -e ""
+echo -e "  This script builds Loop, Trio or LoopFollow on this Mac with fastlane"
+echo -e "    and uploads it to TestFlight"
+echo -e "  It uses the same six secrets as the browser build with GitHub,"
+echo -e "    so certificates and build numbers are shared with your browser builds"
+echo -e "  You do not need a fork of the app"
+echo -e ""
+echo -e "  You need Xcode, Ruby ${FASTLANE_MIN_RUBY} or newer, and the six secrets:"
+echo -e "    TEAMID, FASTLANE_ISSUER_ID, FASTLANE_KEY_ID, FASTLANE_KEY, GH_PAT and MATCH_PASSWORD"
+echo -e "  The script checks the computer first, then each secret as you enter it"
+echo -e ""
+return_when_ready
+
+fastlane_prepare_secrets
+
+while true; do
+    secrets_choose_app
+    secrets_choose_branch
+    export FASTLANE_APP="${SECRETS_APPS[$SECRETS_INDEX]}"
+    export FASTLANE_BRANCH
+    run_script "${SECRETS_SCRIPTS[$SECRETS_INDEX]}"
+    section_divider
+    echo -e "${INFO_FONT}You can build another app with the same secrets${NC}"
+done
+# *** End of inlined file: src/BuildWithSecrets.sh ***
+
