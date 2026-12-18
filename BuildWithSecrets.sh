@@ -1561,28 +1561,66 @@ function secrets_choose_app() {
     menu_select "${options[@]}" "${actions[@]}"
 }
 
-# Tells the user when the fork is behind the app it was forked from
+# Brings the default branch of the fork up to date, as Sync fork does on GitHub
+#   Returns 1 when GitHub cannot sync it
+function secrets_sync_fork() {
+    local response="${FASTLANE_TMP}/sync.json"
+    local fork="$(secrets_fork $SECRETS_INDEX)"
+    local branch="${SECRETS_FORK_BRANCHES[$SECRETS_INDEX]}"
+    local status
+    echo -e "  Syncing ${fork} ${branch}..."
+    status=$(fastlane_github_api POST "/repos/${fork}/merge-upstream" "$response" "{\"branch\":\"${branch}\"}")
+    case "$status" in
+        200)
+            fastlane_input_ok "${fork} ${branch} has the latest code"
+            return 0
+            ;;
+        409)
+            fastlane_input_error "${fork} has changes that conflict with ${SECRETS_UPSTREAMS[$SECRETS_INDEX]}" \
+                "Open https://github.com/${fork}, click Sync fork and choose how to handle your changes," \
+                "then choose Check again"
+            ;;
+        *)
+            fastlane_input_error "GitHub could not sync ${fork} (status ${status})" \
+                "$(fastlane_json "$response" 'd["message"]')"
+            ;;
+    esac
+    return 1
+}
+
+# Offers to sync the fork when it is behind the app it was forked from
 function secrets_check_fork_is_up_to_date() {
     local response="${FASTLANE_TMP}/compare.json"
     local upstream="${SECRETS_UPSTREAMS[$SECRETS_INDEX]}"
+    local fork="$(secrets_fork $SECRETS_INDEX)"
     local branch="${SECRETS_FORK_BRANCHES[$SECRETS_INDEX]}"
     local status behind
-    status=$(fastlane_github_api GET "/repos/${upstream}/compare/${branch}...${MATCH_OWNER}:${branch}" "$response")
-    [ "$status" = "200" ] || return
-    behind=$(fastlane_json "$response" 'd["behind_by"]')
-    [ -n "$behind" ] && [ "$behind" != "0" ] || return
+    local sync_failed=0
+    while true; do
+        status=$(fastlane_github_api GET "/repos/${upstream}/compare/${branch}...${MATCH_OWNER}:${branch}" "$response")
+        [ "$status" = "200" ] || return
+        behind=$(fastlane_json "$response" 'd["behind_by"]')
+        [ -n "$behind" ] && [ "$behind" != "0" ] || return
 
-    section_divider
-    echo -e "${INFO_FONT}Your fork is ${behind} commits behind ${upstream} ${branch}${NC}"
-    echo -e "  To build the latest version, open https://github.com/$(secrets_fork $SECRETS_INDEX)"
-    echo -e "    click Sync fork, then Update branch, and choose Check again"
-    echo -e ""
-    options=("Check again" "Build $(secrets_fork $SECRETS_INDEX) ${branch} as it is" "$(exit_or_return_menu)")
-    actions=("SECRETS_CHECK_AGAIN=1" "SECRETS_CHECK_AGAIN=0" "exit_script")
-    menu_select "${options[@]}" "${actions[@]}"
-    if [ "$SECRETS_CHECK_AGAIN" = "1" ]; then
-        secrets_check_fork_is_up_to_date
-    fi
+        section_divider
+        echo -e "${INFO_FONT}Your fork is ${behind} commits behind ${upstream} ${branch}${NC}"
+        echo -e "  Syncing gets the latest code into ${fork} on GitHub,"
+        echo -e "    as Sync fork does on the GitHub page of the fork"
+        echo -e ""
+        SECRETS_SYNC=""
+        if [ $sync_failed -eq 0 ]; then
+            options=("Sync the fork and build the latest code")
+        else
+            options=("Check again")
+        fi
+        options+=("Build ${fork} ${branch} as it is" "$(exit_or_return_menu)")
+        actions=("SECRETS_SYNC=1" "SECRETS_SYNC=0" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+        [ "$SECRETS_SYNC" = "1" ] || return
+        if [ $sync_failed -eq 0 ]; then
+            secrets_sync_fork || sync_failed=1
+        fi
+    done
 }
 
 ############################################################
