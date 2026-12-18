@@ -216,6 +216,8 @@ With `Upload to TestFlight`, the script builds the app on your Mac and uploads i
 * You choose the app from a list of *Loop*, *Trio*, *LoopFollow* and the second and third *LoopFollow*, with the apps already in your App Store Connect account first. For an app that is not there yet, the script adds the identifiers and explains how to create the app.
 * After an upload you can build another app with the same secrets.
 
+## Developer Tips
+
 
 When these scripts are being modified and tested, the developers will be working in a feature or development (dev) branch. In addition, they can use some special flags to simplify and speed up testing.
 

@@ -1167,11 +1167,11 @@ function fastlane_ruby_instructions() {
 
 function fastlane_install() {
     if [ ! -f Gemfile ]; then
-        echo -e "❌ ${ERROR_FONT}This version of ${APP_NAME} has no Gemfile, so it cannot be built with fastlane${NC}"
+        echo -e "❌ ${ERROR_FONT}This version of ${FASTLANE_APP_NAME} has no Gemfile, so it cannot be built with fastlane${NC}"
         exit_message
     fi
     echo -e ""
-    echo -e "${INFO_FONT}Installing fastlane for ${APP_NAME}${NC}"
+    echo -e "${INFO_FONT}Installing fastlane for ${FASTLANE_APP_NAME}${NC}"
     echo -e "  The first time this takes a few minutes"
     if ! bundle install > "${FASTLANE_LOG_DIR}/bundle_install.log" 2>&1; then
         echo -e "❌ ${ERROR_FONT}fastlane could not be installed${NC}"
@@ -1358,15 +1358,19 @@ function fastlane_key_is_valid() {
 
 function fastlane_ask_key() {
     local answer line path
-    local key_file_name='^AuthKey_([A-Z0-9]{10})\.p8$'
+    # A second download of the same file is named AuthKey_XXXXXXXXXX (1).p8
+    local key_file_name='^AuthKey_([A-Z0-9]{10})( \([0-9]+\))?\.p8$'
     echo -e "  FASTLANE_KEY is the API key file (AuthKey_XXXXXXXXXX.p8) you downloaded"
     echo -e "    Drag the file into this window and hit return,"
-    echo -e "    or paste the whole text of the file and hit return"
+    echo -e "    or paste the whole text of the file, from -----BEGIN to -----END PRIVATE KEY-----,"
+    echo -e "    and hit return"
+    echo -e "    What you drag or paste is hidden"
     if [ -n "$FASTLANE_KEY" ]; then
         echo -e "    Hit return to keep the key you entered before"
     fi
     while true; do
-        read -r -p "  FASTLANE_KEY: " answer || fastlane_end_of_input "$answer"
+        read -r -s -p "  FASTLANE_KEY: " answer || fastlane_end_of_input "$answer"
+        echo -e ""
         answer=$(fastlane_trim "$answer")
         FASTLANE_KEY_FILE_ID=""
         if [ -z "$answer" ] && [ -n "$FASTLANE_KEY" ]; then
@@ -1375,15 +1379,20 @@ function fastlane_ask_key() {
         elif [[ "$answer" == "-----BEGIN"* ]]; then
             local key="$answer"
             while [[ "$key" != *"-----END PRIVATE KEY-----"* ]]; do
-                read -r line || break
+                if ! read -r -s line && [ -z "$line" ]; then
+                    break
+                fi
                 key="${key}"$'\n'"$(fastlane_trim "$line")"
             done
             answer="$key"
         else
-            # A dragged file arrives as a path with escaped spaces, sometimes in quotes
-            path="${answer//\\ / }"
-            path="${path#\'}"; path="${path%\'}"
-            path="${path#\"}"; path="${path%\"}"
+            # A dragged file arrives as a path in quotes, or with a backslash
+            #   before each space, parenthesis and other special character
+            if [[ "$answer" == \'*\' ]] || [[ "$answer" == \"*\" ]]; then
+                path="${answer:1:${#answer}-2}"
+            else
+                path=$(printf '%s' "$answer" | sed 's/\\\(.\)/\1/g')
+            fi
             path="${path/#\~/$HOME}"
             if [ ! -f "$path" ]; then
                 fastlane_input_error "No file found at: ${path}"
@@ -1391,6 +1400,7 @@ function fastlane_ask_key() {
             fi
             answer=$(cat "$path")
             local name=$(basename "$path")
+            echo -e "  Read ${name}"
             if [[ "$name" =~ $key_file_name ]]; then
                 FASTLANE_KEY_FILE_ID="${BASH_REMATCH[1]}"
             fi
@@ -1538,13 +1548,14 @@ function fastlane_ask_gh_pat() {
             continue
         fi
         if [[ ! "$FASTLANE_INPUT" =~ $token_format ]]; then
-            echo -e "  ${INFO_FONT}That does not look like a GitHub token ($(fastlane_masked "$FASTLANE_INPUT"))${NC}"
+            echo -e "  ${INFO_FONT}That does not look like a GitHub token (${#FASTLANE_INPUT} characters)${NC}"
             echo -e "     A token usually starts with ghp_ or github_pat_; asking GitHub anyway"
         fi
         GH_PAT="$FASTLANE_INPUT"
         if fastlane_check_gh_pat; then
             return
         fi
+        fastlane_retry_or_exit "Enter GH_PAT again"
     done
 }
 
@@ -1613,7 +1624,7 @@ function fastlane_match_secrets_orgs() {
         status=$(fastlane_github_api GET "/user/repos?affiliation=organization_member&per_page=100&page=${page}" "$response")
         [ "$status" = "200" ] || return
         ruby -rjson -e 'JSON.parse(File.read(ARGV[0])).each { |r| puts r["owner"]["login"] if r["name"].casecmp?("Match-Secrets") }' \
-            "$response" 2>/dev/null
+            "$response" 2>/dev/null | grep -E '^[A-Za-z0-9-]+$'
         [ "$(fastlane_json "$response" 'd.length')" = "100" ] || return
         page=$((page + 1))
     done
@@ -1630,12 +1641,9 @@ function fastlane_find_match_owner_in_orgs() {
     if [ ${#orgs[@]} -eq 0 ]; then
         return 1
     fi
-    if [ ${#orgs[@]} -eq 1 ]; then
-        MATCH_OWNER="${orgs[0]}"
-        return 0
-    fi
-    echo -e "  ${INFO_FONT}Match-Secrets was found in more than one GitHub organization${NC}"
-    echo -e "    Pick the organization that has the fork you build from"
+    echo -e "  ${INFO_FONT}Match-Secrets was found in your GitHub organizations${NC}"
+    echo -e "    Use it only if it holds your own certificates,"
+    echo -e "    for example the organization that has your fork"
     echo -e ""
     options=()
     actions=()
@@ -1839,9 +1847,20 @@ function fastlane_ask_match_password() {
             fastlane_report_unchecked_match_password
             return
         fi
-        fastlane_input_error "MATCH_PASSWORD cannot open Match-Secrets" \
+        fastlane_input_error "MATCH_PASSWORD cannot open ${MATCH_OWNER}/Match-Secrets" \
             "Use the password you chose the first time you built with these secrets"
+        options=("Enter MATCH_PASSWORD again" \
+            "Use Match-Secrets in another GitHub account or organization" \
+            "$(exit_or_return_menu)")
+        actions=("do_continue" "fastlane_change_match_owner" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+        echo -e ""
     done
+}
+
+function fastlane_change_match_owner() {
+    fastlane_enter_match_owner
+    fastlane_ask_match_owner
 }
 
 ############################################################
@@ -1852,12 +1871,15 @@ function fastlane_keychain_read() {
     security find-generic-password -s "$FASTLANE_KEYCHAIN_SERVICE" -a "$1" -w 2>/dev/null
 }
 
+# Loads the saved secrets only when all of them are saved
 function fastlane_load_saved_secrets() {
     local name value
     for name in $FASTLANE_SECRET_NAMES; do
         value=$(fastlane_keychain_read "$name") || return 1
         [ -z "$value" ] && return 1
-        value=$(printf '%s' "$value" | base64 -D)
+    done
+    for name in $FASTLANE_SECRET_NAMES; do
+        value=$(fastlane_keychain_read "$name" | base64 -D)
         eval "$name=\"\$value\""
     done
     return 0
@@ -2015,7 +2037,7 @@ function fastlane_check_signing_file() {
 function fastlane_add_identifiers() {
     local log="${FASTLANE_LOG_DIR}/identifiers.log"
     echo -e ""
-    echo -e "${INFO_FONT}Adding the identifiers for ${APP_NAME}${NC}"
+    echo -e "${INFO_FONT}Adding the identifiers for ${FASTLANE_APP_NAME}${NC}"
     if ! fastlane_run_lane identifiers "$log"; then
         echo -e "❌ ${ERROR_FONT}Adding the identifiers failed${NC}"
         fastlane_show_errors "$log"
@@ -2031,26 +2053,39 @@ function fastlane_add_identifiers() {
     return_when_ready
 }
 
+# The identifiers lane finds the identifiers that exist and adds those that are missing,
+#   such as the identifier of a new extension or of the watch app
+function fastlane_check_all_identifiers() {
+    local log="${FASTLANE_LOG_DIR}/identifiers.log"
+    echo -e "  Checking all identifiers of ${FASTLANE_APP_NAME} with fastlane..."
+    if ! fastlane_run_lane identifiers "$log" > /dev/null; then
+        fastlane_input_error "Checking the identifiers failed"
+        fastlane_show_errors "$log"
+        exit_message
+    fi
+    fastlane_input_ok "All identifiers of ${FASTLANE_APP_NAME} are in your account"
+}
+
 function fastlane_check_app_setup() {
     local response="${FASTLANE_TMP}/app.json"
     local status count
 
     section_separator
-    echo -e "${INFO_FONT}Checking that ${APP_NAME} is set up in your Apple Developer account${NC}"
+    echo -e "${INFO_FONT}Checking that ${FASTLANE_APP_NAME} is set up in your Apple Developer account${NC}"
     echo -e "  Bundle ID: ${FASTLANE_BUNDLE_ID}"
     echo -e ""
 
-    status=$(fastlane_asc_get "/v1/bundleIds?filter%5Bidentifier%5D=${FASTLANE_BUNDLE_ID}&fields%5BbundleIds%5D=identifier" "$response")
+    status=$(fastlane_asc_get "/v1/bundleIds?limit=200&filter%5Bidentifier%5D=${FASTLANE_BUNDLE_ID}&fields%5BbundleIds%5D=identifier" "$response")
     count=$(fastlane_json "$response" "d['data'].count { |b| b['attributes']['identifier'] == '${FASTLANE_BUNDLE_ID}' }")
     if [ "$status" = "200" ] && [ "$count" = "0" ]; then
-        echo -e "  The identifiers for ${APP_NAME} are not in your account yet"
+        echo -e "  The identifiers for ${FASTLANE_APP_NAME} are not in your account yet"
         echo -e "  This is a one-time step for each app"
         echo -e ""
         options=("Add the identifiers" "$(exit_or_return_menu)")
         actions=("fastlane_add_identifiers" "exit_script")
         menu_select "${options[@]}" "${actions[@]}"
-    elif [ "$status" = "200" ]; then
-        fastlane_input_ok "The identifiers are in your account"
+    else
+        fastlane_check_all_identifiers
     fi
 
     while true; do
@@ -2066,11 +2101,11 @@ function fastlane_check_app_setup() {
             fastlane_retry_or_exit "Check again"
             continue
         fi
-        echo -e "  ${INFO_FONT}${APP_NAME} is not in App Store Connect yet${NC}"
+        echo -e "  ${INFO_FONT}${FASTLANE_APP_NAME} is not in App Store Connect yet${NC}"
         echo -e "  Create it once on https://appstoreconnect.apple.com/apps"
         echo -e "    Click the + and choose New App"
         echo -e "    Platform: iOS"
-        echo -e "    Name: must be unique in the whole App Store, for example ${APP_NAME}-${TEAMID}"
+        echo -e "    Name: must be unique in the whole App Store, for example ${FASTLANE_APP_NAME}-${TEAMID}"
         echo -e "    Bundle ID: the one that ends in ${FASTLANE_BUNDLE_ID#*${TEAMID}}"
         echo -e "    SKU: anything, for example 123"
         echo -e "    User Access: Full Access"
@@ -2130,8 +2165,9 @@ function fastlane_certs() {
     echo -e "${INFO_FONT}Your distribution certificate has expired or is missing${NC}"
     echo -e "  fastlane can revoke it and create a new one,"
     echo -e "    as the Create Certificates action does in a browser build"
-    echo -e "  This revokes the distribution certificate for every app"
-    echo -e "    built with these secrets, not only ${APP_NAME}"
+    echo -e "  This revokes every distribution certificate in your Apple Developer team"
+    echo -e "    and deletes its App Store profiles, for all your apps, not only ${FASTLANE_APP_NAME},"
+    echo -e "    also those built with Xcode or by someone else in the team"
     echo -e "  Apps already installed from TestFlight keep working"
     echo -e "  New builds of those apps use the new certificate"
     echo -e ""
@@ -2145,7 +2181,7 @@ function fastlane_build_and_upload() {
     local log="${FASTLANE_LOG_DIR}/build.log"
 
     section_separator
-    echo -e "${INFO_FONT}Building ${APP_NAME} with fastlane${NC}"
+    echo -e "${INFO_FONT}Building ${FASTLANE_APP_NAME} with fastlane${NC}"
     echo -e "  This usually takes 10 to 30 minutes"
     echo -e "  The full build log is saved to:"
     echo -e "    ${log}"
@@ -2159,7 +2195,7 @@ function fastlane_build_and_upload() {
     echo -e ""
 
     log="${FASTLANE_LOG_DIR}/upload.log"
-    echo -e "${INFO_FONT}Uploading ${APP_NAME} to TestFlight${NC}"
+    echo -e "${INFO_FONT}Uploading ${FASTLANE_APP_NAME} to TestFlight${NC}"
     if ! fastlane_run_lane release "$log"; then
         echo -e "❌ ${ERROR_FONT}The upload failed${NC}"
         fastlane_show_errors "$log"
@@ -2196,6 +2232,8 @@ function upload_to_testflight_with_secrets() {
         fi
     done
 
+    # BuildLoop names the dev download Loop_dev
+    FASTLANE_APP_NAME="${APP_NAME%_dev}"
     FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
     mkdir -p "${FASTLANE_LOG_DIR}"
     fastlane_make_tmp
@@ -2203,6 +2241,11 @@ function upload_to_testflight_with_secrets() {
     fastlane_use_homebrew_ruby
 
     fastlane_install
+    if [[ $USE_OVERRIDE_IN_REPO -ge 1 ]]; then
+        OVERRIDE_FULLPATH="${LOCAL_DIR}/${REPO_NAME}/${OVERRIDE_FILE}"
+    else
+        OVERRIDE_FULLPATH="${BUILD_DIR}/${OVERRIDE_FILE}"
+    fi
     fastlane_check_signing_file
     FASTLANE_BUNDLE_ID=$(printf "$FASTLANE_BUNDLE_ID_FORMAT" "$TEAMID")
     fastlane_check_app_setup

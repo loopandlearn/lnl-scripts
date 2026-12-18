@@ -24,11 +24,13 @@ function secrets_find_apps() {
     local response="${FASTLANE_TMP}/apps.json"
     local status bundle_id i
     SECRETS_APP_NAMES=()
-    status=$(fastlane_asc_get "/v1/apps?limit=200&fields%5Bapps%5D=name,bundleId" "$response")
-    if [ "$status" != "200" ]; then
+    while true; do
+        status=$(fastlane_asc_get "/v1/apps?limit=200&fields%5Bapps%5D=name,bundleId" "$response")
+        [ "$status" = "200" ] && break
         fastlane_input_error "Could not get your apps from App Store Connect (status ${status})" \
             "$(fastlane_asc_error_detail "$response")"
-    fi
+        fastlane_retry_or_exit "Try again"
+    done
     for i in "${!SECRETS_APPS[@]}"; do
         bundle_id=$(printf "${SECRETS_BUNDLE_IDS[$i]}" "$TEAMID")
         SECRETS_APP_NAMES[$i]=$(fastlane_json "$response" \
@@ -114,5 +116,6 @@ while true; do
     export FASTLANE_BRANCH
     run_script "${SECRETS_SCRIPTS[$SECRETS_INDEX]}"
     section_divider
-    echo -e "${INFO_FONT}You can build another app with the same secrets${NC}"
+    echo -e "${INFO_FONT}Next, you can build another app with the same secrets${NC}"
+    return_when_ready
 done
