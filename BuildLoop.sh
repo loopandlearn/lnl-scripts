@@ -1113,7 +1113,7 @@ function fastlane_check_prerequisites() {
         echo -e "       sudo xcodebuild -license accept"
     fi
 
-    for tool in git curl openssl security; do
+    for tool in git curl openssl security xxd; do
         if ! command -v $tool >/dev/null 2>&1; then
             missing=1
             echo -e "  ❌ ${ERROR_FONT}${tool} is missing${NC}"
@@ -1849,25 +1849,30 @@ function fastlane_load_saved_secrets() {
     for name in $FASTLANE_SECRET_NAMES; do
         value=$(fastlane_keychain_read "$name") || return 1
         [ -z "$value" ] && return 1
-        if [ "$name" = "FASTLANE_KEY" ]; then
-            value=$(printf '%s' "$value" | base64 -D)
-        fi
+        value=$(printf '%s' "$value" | base64 -D)
         eval "$name=\"\$value\""
     done
     return 0
 }
 
+# The keychain holds each value as base64, because security prints values
+#   that are not plain ASCII, such as a multi-line key or ö in a password, as hex
+function fastlane_saved_value() {
+    printf '%s' "${!1}" | base64 | tr -d '\n'
+}
+
+# The values go to security on stdin, so they never appear in the process list
 function fastlane_save_secrets() {
-    local name value
+    local name
     for name in $FASTLANE_SECRET_NAMES; do
-        value="${!name}"
-        if [ "$name" = "FASTLANE_KEY" ]; then
-            value=$(printf '%s' "$value" | base64 | tr -d '\n')
-        fi
-        security add-generic-password -U -s "$FASTLANE_KEYCHAIN_SERVICE" -a "$name" -w "$value" >/dev/null 2>&1 || {
+        printf 'add-generic-password -U -s %s -a %s -X %s\n' "$FASTLANE_KEYCHAIN_SERVICE" "$name" \
+            "$(fastlane_saved_value "$name" | xxd -p | tr -d '\n')"
+    done | security -i >/dev/null 2>&1
+    for name in $FASTLANE_SECRET_NAMES; do
+        if [ "$(fastlane_keychain_read "$name")" != "$(fastlane_saved_value "$name")" ]; then
             fastlane_input_error "Could not save ${name} in the keychain"
             return
-        }
+        fi
     done
     echo -e "✅ ${SUCCESS_FONT}The secrets are saved in your login keychain${NC}"
     echo -e "  To remove them, open Keychain Access and search for ${FASTLANE_KEYCHAIN_SERVICE}"
@@ -1916,6 +1921,8 @@ function fastlane_check_saved_secrets() {
     done
     if ! fastlane_check_gh_pat; then
         fastlane_ask_gh_pat
+        # Match-Secrets is looked up again for the account of the new token
+        MATCH_OWNER=""
     fi
     fastlane_ask_match_owner
 
@@ -1964,6 +1971,7 @@ function fastlane_get_secrets() {
     fastlane_ask_teamid
     fastlane_ask_api_key
     fastlane_ask_gh_pat
+    MATCH_OWNER=""
     fastlane_ask_match_owner
     fastlane_ask_match_password
     fastlane_offer_to_save
