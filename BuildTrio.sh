@@ -749,12 +749,20 @@ function clone_repo() {
         fi
         echo -e "      ${LOCAL_DIR}\n"
         echo -e "Issuing this command:"
+        # A build with the six secrets needs only the latest commit
+        local clone_depth=""
+        if [ -n "$FASTLANE_APP" ]; then
+            clone_depth=" --depth 1"
+            if [[ $CLONE_SUB_MODULES == "1" ]]; then
+                clone_depth="${clone_depth} --shallow-submodules"
+            fi
+        fi
         if [[ $CLONE_SUB_MODULES == "1" ]]; then
-            echo -e "    git clone --branch=${BRANCH} --recurse-submodules ${REPO}"
-            git clone --branch=$BRANCH --recurse-submodules $REPO
+            echo -e "    git clone --branch=${BRANCH}${clone_depth} --recurse-submodules ${REPO}"
+            git clone --branch=$BRANCH $clone_depth --recurse-submodules $REPO
         else
-            echo -e "    git clone --branch=${BRANCH} ${REPO}"
-            git clone --branch=$BRANCH $REPO
+            echo -e "    git clone --branch=${BRANCH}${clone_depth} ${REPO}"
+            git clone --branch=$BRANCH $clone_depth $REPO
         fi
         clone_exit_status=$?
     else
@@ -767,7 +775,9 @@ function automated_clone_download_error_check() {
     if [ $clone_exit_status -eq 0 ]; then
         # Use this flag to modify exit_or_return_menu
         echo -e "✅ ${SUCCESS_FONT}Successful Download. Proceed to the next step...${NC}"
-        return_when_ready
+        if [ -z "$FASTLANE_APP" ]; then
+            return_when_ready
+        fi
     else
         echo -e "❌ ${ERROR_FONT}An error occurred during download. Please investigate the issue.${NC}"
         exit_message
@@ -1328,7 +1338,11 @@ function fastlane_saved_team_id() {
 }
 
 function fastlane_ask_teamid() {
-    local default="${TEAMID:-$(fastlane_saved_team_id)}"
+    local default="$TEAMID"
+    # Secrets entered next to saved ones are another person's
+    if [ -z "$default" ] && [ "$FASTLANE_SAVED_SECRETS_FOUND" != "1" ]; then
+        default=$(fastlane_saved_team_id)
+    fi
     while true; do
         fastlane_prompt "TEAMID (your Apple Developer Team ID)" "$default"
         if [[ "$FASTLANE_INPUT" =~ ^[A-Z0-9]{10}$ ]]; then
@@ -1361,8 +1375,40 @@ function fastlane_key_is_valid() {
     printf '%s\n' "$1" | openssl pkcs8 -nocrypt -topk8 >/dev/null 2>&1
 }
 
+# Sets FASTLANE_INPUT to one answer to the key prompt, without showing it
+#   The lines of a paste arrive together, so the lines that follow within a second
+#   belong to the same answer, and a key is read on to its END line
+function fastlane_read_key_answer() {
+    local line
+    read -r -s -p "  FASTLANE_KEY: " line || fastlane_end_of_input "$line"
+    FASTLANE_INPUT="$line"
+    while IFS= read -r -s -t 1 line; do
+        FASTLANE_INPUT="${FASTLANE_INPUT}"$'\n'"${line}"
+    done
+    if [[ "$FASTLANE_INPUT" == *"-----BEGIN"* ]]; then
+        while [[ "$FASTLANE_INPUT" != *"-----END"* ]]; do
+            if ! IFS= read -r -s line && [ -z "$line" ]; then
+                break
+            fi
+            FASTLANE_INPUT="${FASTLANE_INPUT}"$'\n'"${line}"
+        done
+    fi
+    echo -e ""
+}
+
+# Prints the key in $1 in PEM form; the text may be on one line or many,
+#   with or without the BEGIN and END lines
+function fastlane_normalize_key() {
+    local body=$(printf '%s' "$1" | tr -d ' \t\r\n')
+    body="${body#*-----BEGINPRIVATEKEY-----}"
+    body="${body%%-----ENDPRIVATEKEY-----*}"
+    printf '%s\n' "-----BEGIN PRIVATE KEY-----"
+    printf '%s' "$body" | fold -w 64
+    printf '\n%s\n' "-----END PRIVATE KEY-----"
+}
+
 function fastlane_ask_key() {
-    local answer line path
+    local answer path name
     # A second download of the same file is named AuthKey_XXXXXXXXXX (1).p8
     local key_file_name='^AuthKey_([A-Z0-9]{10})( \([0-9]+\))?\.p8$'
     echo -e "  FASTLANE_KEY is the API key file (AuthKey_XXXXXXXXXX.p8) you downloaded"
@@ -1374,22 +1420,17 @@ function fastlane_ask_key() {
         echo -e "    Hit return to keep the key you entered before"
     fi
     while true; do
-        read -r -s -p "  FASTLANE_KEY: " answer || fastlane_end_of_input "$answer"
-        echo -e ""
-        answer=$(fastlane_trim "$answer")
+        fastlane_read_key_answer
+        answer=$(fastlane_trim "$FASTLANE_INPUT")
+        FASTLANE_INPUT=""
         FASTLANE_KEY_FILE_ID=""
         if [ -z "$answer" ] && [ -n "$FASTLANE_KEY" ]; then
             fastlane_input_ok "Keeping the key you entered before"
             return
-        elif [[ "$answer" == "-----BEGIN"* ]]; then
-            local key="$answer"
-            while [[ "$key" != *"-----END PRIVATE KEY-----"* ]]; do
-                if ! read -r -s line && [ -z "$line" ]; then
-                    break
-                fi
-                key="${key}"$'\n'"$(fastlane_trim "$line")"
-            done
-            answer="$key"
+        elif [ -z "$answer" ]; then
+            continue
+        elif [[ "$answer" == *"-----BEGIN"* ]] || [[ "$answer" == *$'\n'* ]]; then
+            answer=$(fastlane_normalize_key "$answer")
         else
             # A dragged file arrives as a path in quotes, or with a backslash
             #   before each space, parenthesis and other special character
@@ -1399,12 +1440,17 @@ function fastlane_ask_key() {
                 path=$(printf '%s' "$answer" | sed 's/\\\(.\)/\1/g')
             fi
             path="${path/#\~/$HOME}"
+            if [[ "$path" != /* ]]; then
+                fastlane_input_error "That is neither a key file nor the text of a key" \
+                    "Drag the AuthKey_XXXXXXXXXX.p8 file into this window and hit return"
+                continue
+            fi
             if [ ! -f "$path" ]; then
                 fastlane_input_error "No file found at: ${path}"
                 continue
             fi
             answer=$(cat "$path")
-            local name=$(basename "$path")
+            name=$(basename "$path")
             echo -e "  Read ${name}"
             if [[ "$name" =~ $key_file_name ]]; then
                 FASTLANE_KEY_FILE_ID="${BASH_REMATCH[1]}"
@@ -1413,6 +1459,7 @@ function fastlane_ask_key() {
         if fastlane_key_is_valid "$answer"; then
             FASTLANE_KEY="$answer"
             fastlane_input_ok "FASTLANE_KEY is a valid private key"
+            fastlane_check_key_file_id
             return
         fi
         fastlane_input_error "That is not a valid API key" \
@@ -1421,8 +1468,19 @@ function fastlane_ask_key() {
     done
 }
 
+# The file name of a downloaded key holds its Key ID
+function fastlane_check_key_file_id() {
+    if [ -z "$FASTLANE_KEY_FILE_ID" ] || [ "$FASTLANE_KEY_FILE_ID" = "$FASTLANE_KEY_ID" ]; then
+        return
+    fi
+    fastlane_input_error "The key file is for Key ID ${FASTLANE_KEY_FILE_ID}" \
+        "and FASTLANE_KEY_ID is ${FASTLANE_KEY_ID}"
+    FASTLANE_KEY_ID="$FASTLANE_KEY_FILE_ID"
+    fastlane_ask_key_id
+}
+
 function fastlane_ask_key_id() {
-    local default="${FASTLANE_KEY_FILE_ID:-$FASTLANE_KEY_ID}"
+    local default="$FASTLANE_KEY_ID"
     while true; do
         fastlane_prompt "FASTLANE_KEY_ID (Key ID of the API key)" "$default"
         if [[ "$FASTLANE_INPUT" =~ ^[A-Z0-9]{10}$ ]]; then
@@ -1483,11 +1541,16 @@ function fastlane_check_api_key() {
     return 1
 }
 
-function fastlane_ask_api_key() {
-    local result
+# In the order of the documentation
+function fastlane_ask_key_fields() {
+    fastlane_ask_key_id
     fastlane_ask_issuer_id
     fastlane_ask_key
-    fastlane_ask_key_id
+}
+
+function fastlane_ask_api_key() {
+    local result
+    fastlane_ask_key_fields
     while true; do
         fastlane_check_api_key
         result=$?
@@ -1497,9 +1560,7 @@ function fastlane_ask_api_key() {
             fastlane_ask_teamid
         else
             fastlane_retry_or_exit "Enter the API key again"
-            fastlane_ask_issuer_id
-            fastlane_ask_key
-            fastlane_ask_key_id
+            fastlane_ask_key_fields
         fi
     done
 }
@@ -1916,12 +1977,28 @@ function fastlane_save_secrets() {
 function fastlane_offer_to_save() {
     section_divider
     echo -e "${INFO_FONT}Save the secrets for next time?${NC}"
-    echo -e "  They are saved in the login keychain on this Mac"
-    echo -e "  and used for Loop, Trio and LoopFollow"
+    echo -e "  Until this script ends, you can build more apps with them either way"
     echo -e ""
-    options=("Save the secrets" "Do not save")
+    echo -e "  Saved secrets are kept in the login keychain on this Mac"
+    echo -e "    and offered the next time you build Loop, Trio or LoopFollow"
+    if [ "$FASTLANE_SAVED_SECRETS_FOUND" = "1" ]; then
+        echo -e "    They replace the secrets saved before"
+    fi
+    echo -e "  When you build for someone else, do not save their secrets"
+    echo -e ""
+    options=("Save the secrets on this Mac" "Use them only until this script ends")
     actions=("fastlane_save_secrets" "do_continue")
     menu_select "${options[@]}" "${actions[@]}"
+}
+
+function fastlane_delete_saved_secrets() {
+    local name
+    for name in $FASTLANE_SECRET_NAMES; do
+        security delete-generic-password -s "$FASTLANE_KEYCHAIN_SERVICE" -a "$name" >/dev/null 2>&1
+    done
+    FASTLANE_SAVED_SECRETS_FOUND=0
+    FASTLANE_SECRETS_SOURCE="new"
+    echo -e "✅ ${SUCCESS_FONT}The saved secrets are deleted from this Mac${NC}"
 }
 
 function fastlane_use_saved_secrets() {
@@ -1949,9 +2026,7 @@ function fastlane_check_saved_secrets() {
         elif [ $result -eq 2 ]; then
             fastlane_ask_teamid
         else
-            fastlane_ask_issuer_id
-            fastlane_ask_key
-            fastlane_ask_key_id
+            fastlane_ask_key_fields
         fi
     done
     if ! fastlane_check_gh_pat; then
@@ -1984,15 +2059,20 @@ function fastlane_get_secrets() {
     TEAMID=""; FASTLANE_ISSUER_ID=""; FASTLANE_KEY_ID=""; FASTLANE_KEY=""
     GH_PAT=""; MATCH_PASSWORD=""; MATCH_OWNER=""
     FASTLANE_SECRETS_SOURCE="new"
+    FASTLANE_SAVED_SECRETS_FOUND=0
 
     if fastlane_load_saved_secrets; then
+        FASTLANE_SAVED_SECRETS_FOUND=1
         section_separator
         echo -e "${INFO_FONT}Saved secrets found${NC}"
         echo -e "  TEAMID:        ${TEAMID}"
         echo -e "  Match-Secrets: github.com/${MATCH_OWNER}/Match-Secrets"
         echo -e ""
-        options=("Use the saved secrets" "Enter the secrets again" "$(exit_or_return_menu)")
-        actions=("fastlane_use_saved_secrets" "fastlane_enter_new_secrets" "exit_script")
+        echo -e "  To build for someone else, enter their secrets"
+        echo -e "    The saved secrets stay unless you choose to replace them"
+        echo -e ""
+        options=("Use the saved secrets" "Enter other secrets" "Delete the saved secrets and enter new ones" "$(exit_or_return_menu)")
+        actions=("fastlane_use_saved_secrets" "fastlane_enter_new_secrets" "fastlane_delete_saved_secrets" "exit_script")
         menu_select "${options[@]}" "${actions[@]}"
     fi
 
@@ -2002,6 +2082,8 @@ function fastlane_get_secrets() {
         return
     fi
 
+    TEAMID=""; FASTLANE_ISSUER_ID=""; FASTLANE_KEY_ID=""; FASTLANE_KEY=""
+    GH_PAT=""; MATCH_PASSWORD=""; MATCH_OWNER=""
     fastlane_secrets_intro
     fastlane_ask_teamid
     fastlane_ask_api_key
@@ -2016,27 +2098,29 @@ function fastlane_get_secrets() {
 # Signing file, identifiers and app record
 ############################################################
 
-function fastlane_update_signing_file() {
-    sed -i '' "s/^\(${DEV_TEAM_SETTING_NAME}[[:space:]]*=[[:space:]]*\).*/\1${TEAMID}/" "${OVERRIDE_FULLPATH}"
-    echo -e "✅ ${SUCCESS_FONT}Updated ${OVERRIDE_FULLPATH}${NC}"
-}
-
-function fastlane_check_signing_file() {
+# The build signs with TEAMID; a signing file with another Team ID,
+#   such as one for another person's apps, is set to TEAMID for this build
+#   and changed back when the script ends
+function fastlane_use_teamid_in_signing_file() {
     local team_id=$(testflight_team_id)
     if [ -z "$team_id" ] || [ "$team_id" = "$TEAMID" ]; then
         return
     fi
-    section_divider
-    echo -e "❌ ${ERROR_FONT}The signing file has a different Team ID than TEAMID${NC}"
+    FASTLANE_SIGNING_BACKUP="${FASTLANE_TMP}/signing_file"
+    cp -p "${OVERRIDE_FULLPATH}" "${FASTLANE_SIGNING_BACKUP}"
+    sed -i '' "s/^\(${DEV_TEAM_SETTING_NAME}[[:space:]]*=[[:space:]]*\).*/\1${TEAMID}/" "${OVERRIDE_FULLPATH}"
+    echo -e ""
+    echo -e "${INFO_FONT}This build signs with TEAMID ${TEAMID}${NC}"
     echo -e "  ${OVERRIDE_FULLPATH}"
     echo -e "    has ${DEV_TEAM_SETTING_NAME} = ${team_id}"
-    echo -e "  TEAMID is ${TEAMID}"
-    echo -e ""
-    echo -e "  Both must be the same for the build to work"
-    echo -e ""
-    options=("Change the signing file to ${TEAMID}" "$(exit_or_return_menu)")
-    actions=("fastlane_update_signing_file" "exit_script")
-    menu_select "${options[@]}" "${actions[@]}"
+    echo -e "    and is changed back when the build is done"
+}
+
+function fastlane_restore_signing_file() {
+    if [ -n "$FASTLANE_SIGNING_BACKUP" ] && [ -f "$FASTLANE_SIGNING_BACKUP" ]; then
+        cp -p "${FASTLANE_SIGNING_BACKUP}" "${OVERRIDE_FULLPATH}"
+        FASTLANE_SIGNING_BACKUP=""
+    fi
 }
 
 function fastlane_add_identifiers() {
@@ -2239,9 +2323,14 @@ function fastlane_build_and_upload() {
     testflight_next_steps
 }
 
+function fastlane_cleanup() {
+    fastlane_restore_signing_file
+    rm -rf "${FASTLANE_TMP}"
+}
+
 function fastlane_make_tmp() {
     FASTLANE_TMP=$(mktemp -d)
-    trap 'rm -rf "${FASTLANE_TMP}"' EXIT
+    trap fastlane_cleanup EXIT
 }
 
 # Called by BuildWithSecrets.sh before the user picks the app
@@ -2278,7 +2367,7 @@ function upload_to_testflight_with_secrets() {
     else
         OVERRIDE_FULLPATH="${BUILD_DIR}/${OVERRIDE_FILE}"
     fi
-    fastlane_check_signing_file
+    fastlane_use_teamid_in_signing_file
     FASTLANE_BUNDLE_ID=$(printf "$FASTLANE_BUNDLE_ID_FORMAT" "$TEAMID")
     fastlane_check_app_setup
     fastlane_certs

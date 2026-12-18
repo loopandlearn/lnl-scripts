@@ -193,7 +193,7 @@ echo -e "  It builds the default branch of your fork of the app"
 echo -e "    in the GitHub account or organization that has Match-Secrets"
 echo -e ""
 echo -e "  You need Xcode, Ruby ${FASTLANE_MIN_RUBY} or newer, and the six secrets:"
-echo -e "    TEAMID, FASTLANE_ISSUER_ID, FASTLANE_KEY_ID, FASTLANE_KEY, GH_PAT and MATCH_PASSWORD"
+echo -e "    TEAMID, FASTLANE_KEY_ID, FASTLANE_ISSUER_ID, FASTLANE_KEY, GH_PAT and MATCH_PASSWORD"
 echo -e "  The script checks the computer first, then each secret as you enter it"
 echo -e ""
 return_when_ready
