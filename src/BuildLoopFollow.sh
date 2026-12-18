@@ -10,10 +10,16 @@ OVERRIDE_FILE=LoopFollowConfigOverride.xcconfig
 DEV_TEAM_SETTING_NAME="LF_DEVELOPMENT_TEAM"
 CLONE_SUB_MODULES="0"
 TESTFLIGHT_SCHEME="LoopFollow"
+FASTLANE_BUILD_LANE="build_LoopFollow"
+FASTLANE_BUNDLE_ID_FORMAT="com.%s.LoopFollow"
+FASTLANE_DOCS_SECRETS="https://loopfollowdocs.org/build/lf-browser-build/"
+FASTLANE_DOCS_IDENTIFIERS="https://loopfollowdocs.org/build/lf-browser-build/"
+FASTLANE_DOCS_CREATE_APP="https://loopfollowdocs.org/build/lf-browser-build/"
 
 #!inline build_functions.sh
 #!inline loopfollow_functions.sh
 #!inline testflight_functions.sh
+#!inline fastlane_functions.sh
 
 ############################################################
 # The rest of this is specific to the particular script
@@ -94,6 +100,9 @@ cd $REPO_NAME
 
 if [ "$TESTFLIGHT_UPLOAD" = "1" ]; then
     upload_to_testflight
+elif [ "$TESTFLIGHT_UPLOAD" = "2" ]; then
+    loop_follow_prepare_fastlane
+    upload_to_testflight_with_secrets
 else
     section_divider
     before_final_return_message

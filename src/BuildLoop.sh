@@ -12,9 +12,15 @@ BUILD_DIR=~/Downloads/"Build${app_name}"
 OVERRIDE_FILE=LoopConfigOverride.xcconfig
 DEV_TEAM_SETTING_NAME="LOOP_DEVELOPMENT_TEAM"
 TESTFLIGHT_SCHEME="LoopWorkspace"
+FASTLANE_BUILD_LANE="build_loop"
+FASTLANE_BUNDLE_ID_FORMAT="com.%s.loopkit.Loop"
+FASTLANE_DOCS_SECRETS="https://loopkit.github.io/loopdocs/browser/secrets/"
+FASTLANE_DOCS_IDENTIFIERS="https://loopkit.github.io/loopdocs/browser/identifiers/"
+FASTLANE_DOCS_CREATE_APP="https://loopkit.github.io/loopdocs/browser/prepare-app/"
 
 #!inline build_functions.sh
 #!inline testflight_functions.sh
+#!inline fastlane_functions.sh
 
 ############################################################
 # The rest of this is specific to the particular script
@@ -102,6 +108,8 @@ cd $REPO_NAME
 
 if [ "$TESTFLIGHT_UPLOAD" = "1" ]; then
     upload_to_testflight
+elif [ "$TESTFLIGHT_UPLOAD" = "2" ]; then
+    upload_to_testflight_with_secrets
 else
     section_divider
     before_final_return_message

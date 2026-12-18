@@ -13,6 +13,11 @@ USE_OVERRIDE_IN_REPO="0"
 OVERRIDE_FILE="ConfigOverride.xcconfig"
 DEV_TEAM_SETTING_NAME="DEVELOPER_TEAM"
 TESTFLIGHT_SCHEME="Trio"
+FASTLANE_BUILD_LANE="build_trio"
+FASTLANE_BUNDLE_ID_FORMAT="org.nightscout.%s.trio"
+FASTLANE_DOCS_SECRETS="https://triodocs.org/install/build/browser/intro-secrets/"
+FASTLANE_DOCS_IDENTIFIERS="https://triodocs.org/install/build/browser/actions/add-identifiers/"
+FASTLANE_DOCS_CREATE_APP="https://triodocs.org/install/build/browser/actions/prepare-app/"
 
 # sub modules are required
 CLONE_SUB_MODULES="1"
@@ -23,6 +28,7 @@ FIXED_SHA=""    # Initialize FIXED_SHA with an empty string
 
 #!inline build_functions.sh
 #!inline testflight_functions.sh
+#!inline fastlane_functions.sh
 
 ############################################################
 # The rest of this is specific to the particular script
@@ -148,6 +154,8 @@ select_xcode_or_testflight
 
 if [ "$TESTFLIGHT_UPLOAD" = "1" ]; then
     upload_to_testflight
+elif [ "$TESTFLIGHT_UPLOAD" = "2" ]; then
+    upload_to_testflight_with_secrets
 else
     section_divider
     before_final_return_message
