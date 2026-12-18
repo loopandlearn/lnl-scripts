@@ -4,8 +4,9 @@
 ############################################################
 
 # BuildWithSecrets.sh checks the computer and the secrets, lets the user pick the app,
-#   and runs the BuildXXX script of that app with FASTLANE_APP and FASTLANE_BRANCH set
-#   and the secrets exported. The BuildXXX script then downloads the app
+#   and runs the BuildXXX script of that app with the secrets exported and with
+#   FASTLANE_APP, FASTLANE_REPO_URL and FASTLANE_BRANCH set to the default branch
+#   of the user's fork. The BuildXXX script then downloads the fork
 #   and calls upload_to_testflight_with_secrets
 #
 # Variables set by the BuildXXX script:
@@ -1175,8 +1176,7 @@ function upload_to_testflight_with_secrets() {
         fi
     done
 
-    # BuildLoop names the dev download Loop_dev
-    FASTLANE_APP_NAME="${APP_NAME%_dev}"
+    FASTLANE_APP_NAME="${APP_NAME}"
     FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
     mkdir -p "${FASTLANE_LOG_DIR}"
     fastlane_make_tmp

@@ -348,6 +348,10 @@ fi
 
 # Prepare date-time stamp for folder
 DOWNLOAD_DATE=$(date +'%y%m%d-%H%M')
+# BuildWithSecrets.sh can download the same app again within a minute
+if [ -n "$FASTLANE_APP" ]; then
+    DOWNLOAD_DATE=$(date +'%y%m%d-%H%M%S')
+fi
 
 # This enables the selection of a custom branch via enviroment variable
 # It can also be passed in as argument $1

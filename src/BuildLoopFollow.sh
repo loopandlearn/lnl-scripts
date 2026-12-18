@@ -50,11 +50,7 @@ function choose_dev_branch() {
 }
 
 if [ -n "$FASTLANE_APP" ]; then
-    case "$FASTLANE_APP" in
-        "LoopFollow_Second") choose_second ;;
-        "LoopFollow_Third") choose_third ;;
-        *) branch_select ${URL_THIS_SCRIPT} ${FASTLANE_BRANCH} ;;
-    esac
+    branch_select ${FASTLANE_REPO_URL} ${FASTLANE_BRANCH}
 elif [ -z "$CUSTOM_BRANCH" ]; then
     section_separator
     echo -e "${INFO_FONT}You are running the script to build Loop Follow${NC}"

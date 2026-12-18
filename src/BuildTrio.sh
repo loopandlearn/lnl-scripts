@@ -86,7 +86,7 @@ function special_message_howto_build_feature_branch() {
 }
 
 if [ -n "$FASTLANE_APP" ]; then
-    select_${FASTLANE_BRANCH}
+    branch_select ${FASTLANE_REPO_URL} ${FASTLANE_BRANCH}
 elif [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
         section_separator

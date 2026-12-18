@@ -54,7 +54,7 @@ function select_special_branch() {
 
 
 if [ -n "$FASTLANE_APP" ]; then
-    select_${FASTLANE_BRANCH}
+    branch_select ${FASTLANE_REPO_URL} ${FASTLANE_BRANCH} ${app_name}
 elif [ -z "$CUSTOM_BRANCH" ]; then
     while [ -z "$BRANCH" ]; do
         section_separator
