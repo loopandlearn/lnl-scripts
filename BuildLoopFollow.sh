@@ -2178,24 +2178,47 @@ function fastlane_add_identifiers() {
         exit_message
     fi
     echo -e "✅ ${SUCCESS_FONT}The identifiers are added${NC}"
+    fastlane_app_group_instructions
+    return_when_ready
+}
+
+function fastlane_app_group_instructions() {
     echo -e ""
     echo -e "${INFO_FONT}Next, add the App Group to the identifiers${NC}"
-    echo -e "  This is done once, on the Apple Developer website"
+    echo -e "  This is done on the Apple Developer website,"
+    echo -e "    once for each new identifier"
     echo -e "  Follow the steps to configure the identifiers here:"
     echo -e "    ${FASTLANE_DOCS_IDENTIFIERS}"
     echo -e ""
-    return_when_ready
+}
+
+# Prints how many identifiers the app has: its bundle ID and those of its extensions
+function fastlane_count_identifiers() {
+    local response="${FASTLANE_TMP}/identifiers.json"
+    fastlane_asc_get "/v1/bundleIds?limit=200&filter%5Bidentifier%5D=${FASTLANE_BUNDLE_ID}&fields%5BbundleIds%5D=identifier" "$response" > /dev/null
+    fastlane_json "$response" \
+        "d['data'].count { |b| i = b['attributes']['identifier']; i == '${FASTLANE_BUNDLE_ID}' || i.start_with?('${FASTLANE_BUNDLE_ID}.') }"
 }
 
 # The identifiers lane finds the identifiers that exist and adds those that are missing,
 #   such as the identifier of a new extension or of the watch app
 function fastlane_check_all_identifiers() {
     local log="${FASTLANE_LOG_DIR}/identifiers.log"
+    local before after
+    before=$(fastlane_count_identifiers)
     echo -e "  Checking all identifiers of ${FASTLANE_APP_NAME} with fastlane..."
     if ! fastlane_run_lane identifiers "$log" > /dev/null; then
         fastlane_input_error "Checking the identifiers failed"
         fastlane_show_errors "$log"
         exit_message
+    fi
+    after=$(fastlane_count_identifiers)
+    if [ -n "$before" ] && [ -n "$after" ] && [ "$after" -gt "$before" ]; then
+        fastlane_input_ok "fastlane added $((after - before)) new identifiers for ${FASTLANE_APP_NAME}"
+        echo -e "  This version of ${FASTLANE_APP_NAME} has a part that is new to your account"
+        fastlane_app_group_instructions
+        return_when_ready
+        return
     fi
     fastlane_input_ok "All identifiers of ${FASTLANE_APP_NAME} are in your account"
 }
@@ -2323,6 +2346,11 @@ function fastlane_build_and_upload() {
     if ! fastlane_run_lane "$FASTLANE_BUILD_LANE" "$log"; then
         echo -e "❌ ${ERROR_FONT}The build failed${NC}"
         fastlane_show_errors "$log"
+        if grep -q -e "App Group" -e "application-groups" -e "is not set up yet" "$log"; then
+            echo -e "  ${INFO_FONT}An identifier of ${FASTLANE_APP_NAME} does not have the App Group${NC}"
+            fastlane_app_group_instructions
+            echo -e "  Then run this script again; fastlane updates the profiles"
+        fi
         exit_message
     fi
     echo -e "✅ ${SUCCESS_FONT}Build succeeded${NC}"
