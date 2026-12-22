@@ -216,6 +216,7 @@ With `Upload to TestFlight`, the script builds the app on your Mac and uploads i
 * When the signing file in the Downloads folder has another Team ID, the script sets it to `TEAMID` during the build and changes it back afterwards.
 * The fork must be in the GitHub account or organization that has `Match-Secrets`, as for the browser build. The script lists the apps you have a fork of: *Loop* (`LoopWorkspace`), *Trio*, *LoopFollow* and the second and third *LoopFollow*, with the apps already in your App Store Connect account first. For an app that is not there yet, the script adds the identifiers and explains how to create the app.
 * If the fork is behind the app it was forked from, the script can sync it, as Sync fork does on GitHub, before it builds.
+* The customizations in the Customize step of the build workflow in the fork are applied before the build, so the app is the same as the one the browser build makes: the patch files in the `patches` folder, the customizations from the Customization Select script and the patches downloaded from GitHub. The script lists them first and you can build without them. Other commands in the Customize step are listed but not run. If a customization cannot be applied the script stops, as the browser build does.
 * After an upload you can build another app with the same secrets.
 
 ## Developer Tips

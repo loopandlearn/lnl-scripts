@@ -16,6 +16,7 @@ DEV_TEAM_SETTING_NAME="LF_DEVELOPMENT_TEAM"
 CLONE_SUB_MODULES="0"
 TESTFLIGHT_SCHEME="LoopFollow"
 FASTLANE_BUILD_LANE="build_LoopFollow"
+FASTLANE_WORKFLOW="build_LoopFollow.yml"
 FASTLANE_BUNDLE_ID_FORMAT="com.%s.LoopFollow"
 FASTLANE_DOCS_IDENTIFIERS="https://loopfollowdocs.org/build/lf-browser-build/"
 FASTLANE_DOCS_CREATE_APP="https://loopfollowdocs.org/build/lf-browser-build/"
@@ -1221,6 +1222,11 @@ function upload_to_testflight() {
 #
 # Required: FASTLANE_DOCS_IDENTIFIERS, FASTLANE_DOCS_CREATE_APP
 #    documentation for the browser build steps of this app
+#
+# Optional: FASTLANE_WORKFLOW
+#    file name of the build workflow in the app repository
+#    Its Customize step is applied before the build
+#    For example: FASTLANE_WORKFLOW="build_loop.yml"
 
 FASTLANE_MIN_RUBY="3.3"
 FASTLANE_KEYCHAIN_SERVICE="lnl-build-secrets"
@@ -2462,6 +2468,183 @@ function fastlane_make_tmp() {
     trap fastlane_cleanup EXIT
 }
 
+############################################################
+# Customizations in the workflow of the fork
+############################################################
+
+# A browser build customizes the app in the Customize step of the build workflow.
+#   A build with the six secrets applies the same customizations, so the app
+#   is the same as the one the browser build makes
+
+# Prints the commands of the Customize step, one per line, without comments
+function fastlane_workflow_customize_commands() {
+    awk '
+        function indent(s) { match(s, /^ */); return RLENGTH }
+        function flush() { if (buf != "") print buf; buf = "" }
+        !in_step && /^ *- name: *Customize/ { in_step = 1; step_indent = indent($0); next }
+        in_step && !in_run {
+            if ($0 ~ /^ *run: *\|/) { in_run = 1; run_indent = indent($0) }
+            else if ($0 !~ /^ *$/ && indent($0) <= step_indent) in_step = 0
+            next
+        }
+        in_run {
+            if ($0 ~ /^[ \t]*$/) { flush(); next }
+            if (indent($0) <= run_indent) { flush(); exit }
+            line = $0
+            sub(/^ +/, "", line)
+            sub(/[ \t]+$/, "", line)
+            if (line ~ /^#/) { flush(); next }
+            continued = (line ~ /\\$/)
+            if (continued) sub(/[ \t]*\\$/, "", line)
+            buf = (buf == "" ? line : buf " " line)
+            if (!continued) flush()
+        }
+        END { flush() }
+    ' "$1"
+}
+
+# Prints the files in the patches folder, without the placeholder that comes with the app
+function fastlane_patch_files() {
+    ls ./patches/* 2> /dev/null | grep -v '/save_patches_here\.md$'
+}
+
+# Sets FASTLANE_CUSTOM_KINDS and FASTLANE_CUSTOM_ARGS to the customizations of the workflow,
+#   in the order of the workflow, and FASTLANE_CUSTOM_UNKNOWN to the commands
+#   that are not one of the forms the workflow templates use
+function fastlane_read_workflow_customizations() {
+    local workflow="$1"
+    local command
+    local re_patches='^git apply \./patches/\* '
+    local re_select='^/bin/bash -c "\$\(curl -fsSL https://raw\.githubusercontent\.com/loopandlearn/lnl-scripts/([A-Za-z0-9_.-]+)/CustomizationSelect\.sh\)"(( +[A-Za-z0-9_]+)+)$'
+    local re_url='^curl (https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(commit|pull)/[A-Za-z0-9]+\.patch) \| git apply( --directory=([A-Za-z0-9_.-]+))? -v --whitespace=fix$'
+    FASTLANE_CUSTOM_KINDS=()
+    FASTLANE_CUSTOM_ARGS=()
+    FASTLANE_CUSTOM_UNKNOWN=()
+    while IFS= read -r command; do
+        if [[ "$command" =~ $re_patches ]]; then
+            if [ -n "$(fastlane_patch_files)" ]; then
+                FASTLANE_CUSTOM_KINDS+=("folder")
+                FASTLANE_CUSTOM_ARGS+=("")
+            fi
+        elif [[ "$command" =~ $re_select ]]; then
+            FASTLANE_CUSTOM_KINDS+=("select")
+            FASTLANE_CUSTOM_ARGS+=("${BASH_REMATCH[1]}${BASH_REMATCH[2]}")
+        elif [[ "$command" =~ $re_url ]]; then
+            FASTLANE_CUSTOM_KINDS+=("url")
+            FASTLANE_CUSTOM_ARGS+=("${BASH_REMATCH[1]} ${BASH_REMATCH[4]}")
+        elif [[ "$command" != 'if $(ls ./patches/* &> /dev/null); then' ]] && [ "$command" != "fi" ]; then
+            FASTLANE_CUSTOM_UNKNOWN+=("$command")
+        fi
+    done < <(fastlane_workflow_customize_commands "$workflow")
+}
+
+function fastlane_show_workflow_customizations() {
+    local i name
+    for i in "${!FASTLANE_CUSTOM_KINDS[@]}"; do
+        set -- ${FASTLANE_CUSTOM_ARGS[$i]}
+        case "${FASTLANE_CUSTOM_KINDS[$i]}" in
+            folder)
+                echo -e "  The patch files in the patches folder of your fork:"
+                fastlane_patch_files | sed 's/^/    /'
+                ;;
+            select)
+                shift
+                echo -e "  From the Customization Select script:"
+                for name in "$@"; do
+                    echo -e "    ${name}"
+                done
+                ;;
+            url)
+                echo -e "  A patch from GitHub${2:+ for $2}:"
+                echo -e "    $1"
+                ;;
+        esac
+    done
+}
+
+# Applies one customization the way the workflow does, returns 1 when it fails
+function fastlane_apply_workflow_customization() {
+    local kind="$1"
+    shift
+    case "$kind" in
+        folder)
+            git apply ./patches/* --allow-empty -v --whitespace=fix
+            ;;
+        select)
+            local branch="$1"
+            local script
+            shift
+            script=$(curl -fsSL "https://raw.githubusercontent.com/loopandlearn/lnl-scripts/${branch}/CustomizationSelect.sh") || return 1
+            /bin/bash -c "$script" "$@" < /dev/null
+            ;;
+        url)
+            local patch_file="${FASTLANE_TMP}/customization.patch"
+            curl -fsSL "$1" -o "$patch_file" || return 1
+            git apply ${2:+--directory=$2} -v --whitespace=fix "$patch_file"
+            ;;
+    esac
+}
+
+function fastlane_customize_from_workflow() {
+    local workflow=".github/workflows/${FASTLANE_WORKFLOW}"
+    local log="${FASTLANE_LOG_DIR}/customizations.log"
+    local i command
+
+    [ -n "$FASTLANE_WORKFLOW" ] && [ -f "$workflow" ] || return
+    fastlane_read_workflow_customizations "$workflow"
+    [ ${#FASTLANE_CUSTOM_KINDS[@]} -eq 0 ] && [ ${#FASTLANE_CUSTOM_UNKNOWN[@]} -eq 0 ] && return
+
+    section_separator
+    echo -e "${INFO_FONT}Your fork customizes ${FASTLANE_APP_NAME} in the browser build${NC}"
+    echo -e "  The Customize step of ${FASTLANE_WORKFLOW} in your fork has:"
+    echo -e ""
+    fastlane_show_workflow_customizations
+    if [ ${#FASTLANE_CUSTOM_UNKNOWN[@]} -gt 0 ]; then
+        echo -e ""
+        echo -e "  ${ERROR_FONT}These commands of the Customize step are not applied by this script:${NC}"
+        for command in "${FASTLANE_CUSTOM_UNKNOWN[@]}"; do
+            echo -e "    ${command}"
+        done
+    fi
+    echo -e ""
+    if [ ${#FASTLANE_CUSTOM_KINDS[@]} -eq 0 ]; then
+        echo -e "  The app is built without them"
+        echo -e ""
+        options=("Build without customizations" "$(exit_or_return_menu)")
+        actions=("do_continue" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+        return
+    fi
+
+    FASTLANE_CUSTOMIZE=""
+    options=("Apply the customizations and build" "Build without customizations" "$(exit_or_return_menu)")
+    actions=("FASTLANE_CUSTOMIZE=1" "FASTLANE_CUSTOMIZE=0" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+    [ "$FASTLANE_CUSTOMIZE" = "1" ] || return
+
+    : > "$log"
+    for i in "${!FASTLANE_CUSTOM_KINDS[@]}"; do
+        fastlane_apply_workflow_customization "${FASTLANE_CUSTOM_KINDS[$i]}" ${FASTLANE_CUSTOM_ARGS[$i]} 2>&1 | tee -a "$log"
+        if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            section_divider
+            echo -e "❌ ${ERROR_FONT}A customization could not be applied${NC}"
+            echo -e "  The customizations after it were not applied either,"
+            echo -e "    and the browser build of your fork stops here as well"
+            echo -e "  A customization often fails when the fork is behind the app it was forked from,"
+            echo -e "    or when the customization is not updated for the latest version yet"
+            echo -e "  Run this script again and sync the fork, or build without customizations"
+            echo -e ""
+            echo -e "  The log is saved to:"
+            echo -e "    ${log}"
+            exit_message
+        fi
+    done
+    section_divider
+    echo -e "✅ ${SUCCESS_FONT}The customizations are applied${NC}"
+    echo -e ""
+    return_when_ready
+}
+
 # Called by BuildWithSecrets.sh before the user picks the app
 function fastlane_prepare_secrets() {
     fastlane_make_tmp
@@ -2487,6 +2670,7 @@ function upload_to_testflight_with_secrets() {
     FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
     mkdir -p "${FASTLANE_LOG_DIR}"
     fastlane_make_tmp
+    fastlane_customize_from_workflow
     export BUNDLE_PATH="${BUILD_DIR}/fastlane_gems"
     fastlane_use_homebrew_ruby
 

@@ -13,6 +13,7 @@ OVERRIDE_FILE=LoopConfigOverride.xcconfig
 DEV_TEAM_SETTING_NAME="LOOP_DEVELOPMENT_TEAM"
 TESTFLIGHT_SCHEME="LoopWorkspace"
 FASTLANE_BUILD_LANE="build_loop"
+FASTLANE_WORKFLOW="build_loop.yml"
 FASTLANE_BUNDLE_ID_FORMAT="com.%s.loopkit.Loop"
 FASTLANE_DOCS_IDENTIFIERS="https://loopkit.github.io/loopdocs/browser/identifiers/"
 FASTLANE_DOCS_CREATE_APP="https://loopkit.github.io/loopdocs/browser/prepare-app/"
