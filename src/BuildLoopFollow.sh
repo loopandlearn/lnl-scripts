@@ -90,7 +90,10 @@ fi
 ############################################################
 
 standard_build_train
-loop_follow_display_name_config_override
+# With the six secrets, the display name comes from the fork
+if [ -z "$FASTLANE_APP" ]; then
+    loop_follow_display_name_config_override
+fi
 
 
 ############################################################
