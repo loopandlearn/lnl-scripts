@@ -10,10 +10,16 @@ OVERRIDE_FILE=LoopFollowConfigOverride.xcconfig
 DEV_TEAM_SETTING_NAME="LF_DEVELOPMENT_TEAM"
 CLONE_SUB_MODULES="0"
 TESTFLIGHT_SCHEME="LoopFollow"
+FASTLANE_BUILD_LANE="build_LoopFollow"
+FASTLANE_WORKFLOW="build_LoopFollow.yml"
+FASTLANE_BUNDLE_ID_FORMAT="com.%s.LoopFollow"
+FASTLANE_DOCS_IDENTIFIERS="https://loopfollowdocs.org/build/lf-browser-build/"
+FASTLANE_DOCS_CREATE_APP="https://loopfollowdocs.org/build/lf-browser-build/"
 
 #!inline build_functions.sh
 #!inline loopfollow_functions.sh
 #!inline testflight_functions.sh
+#!inline fastlane_functions.sh
 
 ############################################################
 # The rest of this is specific to the particular script
@@ -44,7 +50,9 @@ function choose_dev_branch() {
     branch_select ${URL_THIS_SCRIPT} dev
 }
 
-if [ -z "$CUSTOM_BRANCH" ]; then
+if [ -n "$FASTLANE_APP" ]; then
+    branch_select ${FASTLANE_REPO_URL} ${FASTLANE_BRANCH}
+elif [ -z "$CUSTOM_BRANCH" ]; then
     section_separator
     echo -e "${INFO_FONT}You are running the script to build Loop Follow${NC}"
     echo -e "  You need Xcode and Xcode command line tools installed"
@@ -82,7 +90,10 @@ fi
 ############################################################
 
 standard_build_train
-loop_follow_display_name_config_override
+# With the six secrets, the display name comes from the fork
+if [ -z "$FASTLANE_APP" ]; then
+    loop_follow_display_name_config_override
+fi
 
 
 ############################################################
@@ -94,6 +105,9 @@ cd $REPO_NAME
 
 if [ "$TESTFLIGHT_UPLOAD" = "1" ]; then
     upload_to_testflight
+elif [ "$TESTFLIGHT_UPLOAD" = "2" ]; then
+    loop_follow_prepare_fastlane
+    upload_to_testflight_with_secrets
 else
     section_divider
     before_final_return_message

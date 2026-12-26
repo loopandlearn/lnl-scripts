@@ -16,6 +16,28 @@ function display_name_suggestion() {
     SKIP_DISPLAY_NAME_INFORMATION=1
 }
 
+# With the six secrets, the display name and app_suffix come from
+#   LoopFollowDisplayNameConfig.xcconfig in the fork, as in the browser build
+#   Called from the folder of the downloaded repository
+function loop_follow_prepare_fastlane() {
+    local name_file="LoopFollowDisplayNameConfig.xcconfig"
+    local app_suffix
+    # Config.xcconfig includes the display name file in the Downloads folder last, and the last one wins
+    sed -i '' "/^#include.*\"\.\.\/\.\.\/${name_file}\"/d" Config.xcconfig
+    # Display name files saved before app_suffix existed do not have it
+    if ! grep -qE "^[[:space:]]*app_suffix[[:space:]]*=" "$name_file" 2>/dev/null; then
+        case $REPO_NAME in
+            "LoopFollow_Second") app_suffix=".Second" ;;
+            "LoopFollow_Third") app_suffix=".Third" ;;
+            *) app_suffix="" ;;
+        esac
+        printf '\napp_suffix = %s\n' "$app_suffix" >> "$name_file"
+    fi
+    app_suffix=$(grep -E "^[[:space:]]*app_suffix[[:space:]]*=" "$name_file" \
+        | tail -1 | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//')
+    FASTLANE_BUNDLE_ID_FORMAT="com.%s.LoopFollow${app_suffix}"
+}
+
 function loop_follow_display_name_config_override() {
     cd "$REPO_NAME"
     # Define the base file names
