@@ -1775,10 +1775,11 @@ function fastlane_hide_secrets() {
     MATCH_PASSWORD="$MATCH_PASSWORD" \
     FASTLANE_KEY="$FASTLANE_KEY" \
     MATCH_OWNER="$MATCH_OWNER" \
+    KEYCHAIN_PASSWORD="$FASTLANE_BUILD_KEYCHAIN_PASSWORD" \
         ruby -e '
             $stdout.sync = true
             pat = ENV["GH_PAT"].to_s
-            secrets = [pat, ENV["MATCH_PASSWORD"].to_s, ["#{ENV["MATCH_OWNER"]}:#{pat}"].pack("m0")]
+            secrets = [pat, ENV["MATCH_PASSWORD"].to_s, ["#{ENV["MATCH_OWNER"]}:#{pat}"].pack("m0"), ENV["KEYCHAIN_PASSWORD"].to_s]
             secrets += ENV["FASTLANE_KEY"].to_s.lines.map(&:strip).reject { |l| l.start_with?("-----") }
             secrets = secrets.reject { |s| s.length < 4 }.uniq.sort_by { |s| -s.length }
             $stdin.each_line do |line|
@@ -1801,6 +1802,8 @@ function fastlane_run_lane() {
     FASTLANE_KEY="$FASTLANE_KEY" \
     GH_PAT="$GH_PAT" \
     MATCH_PASSWORD="$MATCH_PASSWORD" \
+    MATCH_KEYCHAIN_NAME="$FASTLANE_BUILD_KEYCHAIN" \
+    MATCH_KEYCHAIN_PASSWORD="$FASTLANE_BUILD_KEYCHAIN_PASSWORD" \
     GITHUB_REPOSITORY_OWNER="$MATCH_OWNER" \
     GITHUB_WORKSPACE="$(pwd)" \
     FASTLANE_SKIP_UPDATE_CHECK=1 \
@@ -2272,9 +2275,7 @@ function fastlane_certs() {
 
     section_separator
     echo -e "${INFO_FONT}Getting the certificate and profiles from Match-Secrets${NC}"
-    echo -e "  macOS can ask for permission to use the certificate"
-    echo -e "    If it does, enter the password you use to log in to this Mac"
-    echo -e "    and click Always Allow"
+    echo -e "  The certificate is kept in a keychain for this build only"
     echo -e ""
     if [ "$FASTLANE_FORCE_NUKE_CERTS" = "true" ]; then
         echo -e "${INFO_FONT}FORCE_NUKE_CERTS is true in your fork, so the certificate is replaced in every build${NC}"
@@ -2349,7 +2350,47 @@ function fastlane_build_and_upload() {
     testflight_next_steps
 }
 
+############################################################
+# Build keychain
+############################################################
+
+# match imports the certificate into a keychain of its own for this build,
+#   so codesign uses it without asking, and nothing is left in the login keychain
+function fastlane_create_build_keychain() {
+    local line
+    local keychains=()
+    while IFS= read -r line; do
+        line=$(fastlane_trim "$line")
+        line="${line#\"}"
+        line="${line%\"}"
+        [ -n "$line" ] && keychains+=("$line")
+    done < <(security list-keychains -d user)
+    FASTLANE_BUILD_KEYCHAIN="${FASTLANE_TMP}/build.keychain-db"
+    FASTLANE_BUILD_KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+    # The password goes to security on stdin, so it never appears in the process list
+    printf 'create-keychain -p %s %s\nunlock-keychain -p %s %s\nset-keychain-settings %s\n' \
+        "$FASTLANE_BUILD_KEYCHAIN_PASSWORD" "$FASTLANE_BUILD_KEYCHAIN" \
+        "$FASTLANE_BUILD_KEYCHAIN_PASSWORD" "$FASTLANE_BUILD_KEYCHAIN" \
+        "$FASTLANE_BUILD_KEYCHAIN" | security -i >/dev/null 2>&1
+    if [ ! -f "$FASTLANE_BUILD_KEYCHAIN" ]; then
+        echo -e "❌ ${ERROR_FONT}Could not create a keychain for the build${NC}"
+        FASTLANE_BUILD_KEYCHAIN=""
+        exit_message
+    fi
+    security list-keychains -d user -s "$FASTLANE_BUILD_KEYCHAIN" "${keychains[@]}"
+}
+
+# delete-keychain also takes the keychain out of the search list
+function fastlane_delete_build_keychain() {
+    if [ -z "$FASTLANE_BUILD_KEYCHAIN" ]; then
+        return
+    fi
+    security delete-keychain "$FASTLANE_BUILD_KEYCHAIN" >/dev/null 2>&1
+    FASTLANE_BUILD_KEYCHAIN=""
+}
+
 function fastlane_cleanup() {
+    fastlane_delete_build_keychain
     fastlane_restore_signing_file
     rm -rf "${FASTLANE_TMP}"
 }
@@ -2627,6 +2668,7 @@ function upload_to_testflight_with_secrets() {
     fastlane_use_homebrew_ruby
 
     fastlane_install
+    fastlane_create_build_keychain
     if [[ $USE_OVERRIDE_IN_REPO -ge 1 ]]; then
         OVERRIDE_FULLPATH="${LOCAL_DIR}/${REPO_NAME}/${OVERRIDE_FILE}"
     else
