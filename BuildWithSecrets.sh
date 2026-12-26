@@ -274,7 +274,8 @@ run_script() {
 #
 # Optional: FASTLANE_WORKFLOW
 #    file name of the build workflow in the app repository
-#    Its Customize step is applied before the build
+#    Its Customize step is applied before the build, and for Trio
+#    its DEV_BRANCH_WARNING_DISABLED variable
 #    For example: FASTLANE_WORKFLOW="build_loop.yml"
 
 FASTLANE_MIN_RUBY="3.3"
@@ -1418,6 +1419,15 @@ function fastlane_check_app_setup() {
 # Certificates, build and upload
 ############################################################
 
+function fastlane_explain_nuke() {
+    echo -e "  This revokes every distribution certificate in your Apple Developer team"
+    echo -e "    and deletes its App Store profiles, for all your apps, not only ${FASTLANE_APP_NAME},"
+    echo -e "    also those built with Xcode or by someone else in the team"
+    echo -e "  Apps already installed from TestFlight keep working"
+    echo -e "  New builds of those apps use the new certificate"
+    echo -e ""
+}
+
 function fastlane_nuke_and_create_certs() {
     local log="${FASTLANE_LOG_DIR}/nuke_certs.log"
     echo -e "${INFO_FONT}Revoking the old certificate${NC}"
@@ -1444,6 +1454,13 @@ function fastlane_certs() {
     echo -e "    If it does, enter the password you use to log in to this Mac"
     echo -e "    and click Always Allow"
     echo -e ""
+    if [ "$FASTLANE_FORCE_NUKE_CERTS" = "true" ]; then
+        echo -e "${INFO_FONT}FORCE_NUKE_CERTS is true in your fork, so the certificate is replaced in every build${NC}"
+        fastlane_explain_nuke
+        fastlane_nuke_and_create_certs
+        echo -e "✅ ${SUCCESS_FONT}The certificate and profiles are ready${NC}"
+        return
+    fi
     if fastlane_run_lane certs "$log"; then
         echo -e "✅ ${SUCCESS_FONT}The certificate and profiles are ready${NC}"
         return
@@ -1461,17 +1478,18 @@ function fastlane_certs() {
 
     section_divider
     echo -e "${INFO_FONT}Your distribution certificate has expired or is missing${NC}"
-    echo -e "  fastlane can revoke it and create a new one,"
-    echo -e "    as the Create Certificates action does in a browser build"
-    echo -e "  This revokes every distribution certificate in your Apple Developer team"
-    echo -e "    and deletes its App Store profiles, for all your apps, not only ${FASTLANE_APP_NAME},"
-    echo -e "    also those built with Xcode or by someone else in the team"
-    echo -e "  Apps already installed from TestFlight keep working"
-    echo -e "  New builds of those apps use the new certificate"
-    echo -e ""
-    options=("Create a new certificate" "$(exit_or_return_menu)")
-    actions=("fastlane_nuke_and_create_certs" "exit_script")
-    menu_select "${options[@]}" "${actions[@]}"
+    if [ "$FASTLANE_ENABLE_NUKE_CERTS" = "true" ]; then
+        echo -e "  ENABLE_NUKE_CERTS is true in your fork, so fastlane revokes it and creates a new one"
+        fastlane_explain_nuke
+        fastlane_nuke_and_create_certs
+    else
+        echo -e "  fastlane can revoke it and create a new one,"
+        echo -e "    as the browser build does when ENABLE_NUKE_CERTS is true in the fork"
+        fastlane_explain_nuke
+        options=("Create a new certificate" "$(exit_or_return_menu)")
+        actions=("fastlane_nuke_and_create_certs" "exit_script")
+        menu_select "${options[@]}" "${actions[@]}"
+    fi
     echo -e "✅ ${SUCCESS_FONT}The certificate and profiles are ready${NC}"
 }
 
@@ -1696,6 +1714,65 @@ function fastlane_customize_from_workflow() {
     return_when_ready
 }
 
+############################################################
+# Repository variables of the fork
+############################################################
+
+# The build workflows read these variables from the fork or its organization,
+#   and a build with the six secrets follows them in the same way
+
+# Prints the value of a variable in lower case, empty when it is not set
+#   A variable in the repository goes before one in the organization
+#   Returns 1 when GitHub does not let the token read the variables
+function fastlane_repository_variable() {
+    local name="$1"
+    local response="${FASTLANE_TMP}/variable.json"
+    local fork="${FASTLANE_REPO_URL#https://github.com/}"
+    local status value
+    fork="${fork%.git}"
+    status=$(fastlane_github_api GET "/repos/${fork}/actions/variables/${name}" "$response")
+    case "$status" in
+        200)
+            value=$(fastlane_json "$response" 'd["value"]')
+            ;;
+        404)
+            status=$(fastlane_github_api GET "/repos/${fork}/actions/organization-variables?per_page=30" "$response")
+            if [ "$status" = "200" ]; then
+                value=$(fastlane_json "$response" "d['variables'].find { |v| v['name'] == '${name}' }['value']")
+            fi
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    fastlane_trim "$value" | tr '[:upper:]' '[:lower:]'
+}
+
+# Sets FASTLANE_ENABLE_NUKE_CERTS, FASTLANE_FORCE_NUKE_CERTS
+#   and FASTLANE_DEV_BRANCH_WARNING_DISABLED
+function fastlane_read_repository_variables() {
+    FASTLANE_FORCE_NUKE_CERTS=""
+    FASTLANE_DEV_BRANCH_WARNING_DISABLED=""
+    if ! FASTLANE_ENABLE_NUKE_CERTS=$(fastlane_repository_variable ENABLE_NUKE_CERTS) || \
+        ! FASTLANE_FORCE_NUKE_CERTS=$(fastlane_repository_variable FORCE_NUKE_CERTS) || \
+        ! FASTLANE_DEV_BRANCH_WARNING_DISABLED=$(fastlane_repository_variable DEV_BRANCH_WARNING_DISABLED); then
+        echo -e ""
+        echo -e "${INFO_FONT}The repository variables of your fork could not be read${NC}"
+        echo -e "  The app is built as if the variables that could not be read are not set"
+    fi
+}
+
+# Turns off the startup warning of Trio for builds from another branch than main,
+#   as the Configure Dev Branch Warning step of the workflow does
+function fastlane_configure_dev_branch_warning() {
+    [ "$FASTLANE_APP" = "Trio" ] && [ "$FASTLANE_DEV_BRANCH_WARNING_DISABLED" = "true" ] || return
+    grep -q "vars.DEV_BRANCH_WARNING_DISABLED" ".github/workflows/${FASTLANE_WORKFLOW}" 2>/dev/null || return
+    echo 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) DEV_BRANCH_WARNING_DISABLED' >> ConfigOverride.xcconfig
+    echo -e ""
+    echo -e "${INFO_FONT}The development branch warning is turned off for this build${NC}"
+    echo -e "  DEV_BRANCH_WARNING_DISABLED is true in your fork"
+}
+
 # Called by BuildWithSecrets.sh before the user picks the app
 function fastlane_prepare_secrets() {
     fastlane_make_tmp
@@ -1721,7 +1798,9 @@ function upload_to_testflight_with_secrets() {
     FASTLANE_LOG_DIR="${LOCAL_DIR}/TestFlight"
     mkdir -p "${FASTLANE_LOG_DIR}"
     fastlane_make_tmp
+    fastlane_read_repository_variables
     fastlane_customize_from_workflow
+    fastlane_configure_dev_branch_warning
     export BUNDLE_PATH="${BUILD_DIR}/fastlane_gems"
     fastlane_use_homebrew_ruby
 

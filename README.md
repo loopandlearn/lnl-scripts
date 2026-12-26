@@ -218,6 +218,7 @@ With `Upload to TestFlight`, the script builds the app on your Mac and uploads i
 * The display name of *LoopFollow* is the one in `LoopFollowDisplayNameConfig.xcconfig` in the fork, as in the browser build. The display name file in the Downloads folder is not used.
 * If the fork is behind the app it was forked from, the script can sync it, as Sync fork does on GitHub, before it builds.
 * The customizations in the Customize step of the build workflow in the fork are applied before the build, so the app is the same as the one the browser build makes: the patch files in the `patches` folder, the customizations from the Customization Select script and the patches downloaded from GitHub. The script lists them first and you can build without them. Other commands in the Customize step are listed but not run. If a customization cannot be applied the script stops, as the browser build does.
+* The repository variables of the fork, or of its organization, are used as in the browser build. With `ENABLE_NUKE_CERTS` set to `true`, a distribution certificate that has expired or is missing is replaced without asking; when it is not set the script asks first. With `FORCE_NUKE_CERTS` set to `true`, the certificate is replaced in every build. With `DEV_BRANCH_WARNING_DISABLED` set to `true`, *Trio* is built without the startup warning for branches other than main.
 * After an upload you can build another app with the same secrets.
 
 ## Developer Tips
