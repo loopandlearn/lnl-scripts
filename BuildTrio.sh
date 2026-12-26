@@ -1789,6 +1789,7 @@ function fastlane_hide_secrets() {
 
 # Runs a lane with the secrets in its environment, shows each fastlane step
 #   and saves the full output to the log file. Returns the exit status of fastlane
+#   TZ is UTC, as on the GitHub runners; Loop reads its build date only in UTC
 function fastlane_run_lane() {
     local lane="$1"
     local log="$2"
@@ -1806,6 +1807,7 @@ function fastlane_run_lane() {
     FASTLANE_DISABLE_COLORS=1 \
     LC_ALL=en_US.UTF-8 \
     LANG=en_US.UTF-8 \
+    TZ=UTC \
         bundle exec fastlane "$lane" < /dev/null 2>&1 | fastlane_hide_secrets | tee "$log" | while IFS= read -r line; do
             case "$line" in
                 *"--- Step: "*)
