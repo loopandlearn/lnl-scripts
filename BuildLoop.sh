@@ -2013,15 +2013,24 @@ function fastlane_enter_new_secrets() {
     FASTLANE_SECRETS_SOURCE="new"
 }
 
-# Checks saved secrets, and asks again only for those that fail
-function fastlane_check_saved_secrets() {
+function fastlane_use_gh_pat_only() {
+    FASTLANE_SECRETS_SOURCE="github"
+}
+
+# Checks secrets that were not typed in now, and asks only for those that are missing or fail
+function fastlane_check_known_secrets() {
     local result
-    section_separator
-    echo -e "${INFO_FONT}Checking the saved secrets${NC}"
+    if [ "$FASTLANE_SECRETS_SOURCE" = "saved" ]; then
+        section_separator
+    fi
+    echo -e "${INFO_FONT}Checking the secrets${NC}"
     echo -e ""
     if [[ ! "$TEAMID" =~ ^[A-Z0-9]{10}$ ]]; then
         fastlane_ask_teamid
     fi
+    [ -n "$FASTLANE_KEY_ID" ] || fastlane_ask_key_id
+    [ -n "$FASTLANE_ISSUER_ID" ] || fastlane_ask_issuer_id
+    [ -n "$FASTLANE_KEY" ] || fastlane_ask_key
     while true; do
         fastlane_check_api_key
         result=$?
@@ -2033,13 +2042,17 @@ function fastlane_check_saved_secrets() {
             fastlane_ask_key_fields
         fi
     done
-    if ! fastlane_check_gh_pat; then
+    if [ "$FASTLANE_SECRETS_SOURCE" = "saved" ] && ! fastlane_check_gh_pat; then
         fastlane_ask_gh_pat
         # Match-Secrets is looked up again for the account of the new token
         MATCH_OWNER=""
     fi
     fastlane_ask_match_owner
 
+    if [ -z "$MATCH_PASSWORD" ]; then
+        fastlane_ask_match_password
+        return
+    fi
     if [ "$MATCH_SECRETS_EMPTY" = "1" ]; then
         fastlane_input_ok "MATCH_PASSWORD is set"
         return
@@ -2050,7 +2063,7 @@ function fastlane_check_saved_secrets() {
             fastlane_input_ok "MATCH_PASSWORD opens Match-Secrets"
             ;;
         1)
-            fastlane_input_error "The saved MATCH_PASSWORD cannot open Match-Secrets"
+            fastlane_input_error "This MATCH_PASSWORD cannot open Match-Secrets"
             fastlane_ask_match_password
             ;;
         *)
@@ -2081,17 +2094,36 @@ function fastlane_get_secrets() {
     fi
 
     if [ "$FASTLANE_SECRETS_SOURCE" = "saved" ]; then
-        fastlane_check_saved_secrets
+        fastlane_check_known_secrets
         fastlane_save_secrets > /dev/null
         return
     fi
 
     TEAMID=""; FASTLANE_ISSUER_ID=""; FASTLANE_KEY_ID=""; FASTLANE_KEY=""
     GH_PAT=""; MATCH_PASSWORD=""; MATCH_OWNER=""
+    section_separator
+    echo -e "${INFO_FONT}Which secrets do you have?${NC}"
+    echo -e "  With only GH_PAT, the script can read the other five from your fork on GitHub,"
+    echo -e "    when you have built in a browser before"
+    echo -e ""
+    options=("I have all six secrets" "I have only GH_PAT" "$(exit_or_return_menu)")
+    actions=("fastlane_enter_new_secrets" "fastlane_use_gh_pat_only" "exit_script")
+    menu_select "${options[@]}" "${actions[@]}"
+
+    if [ "$FASTLANE_SECRETS_SOURCE" = "github" ]; then
+        if readout_get_secrets; then
+            fastlane_check_known_secrets
+            fastlane_offer_to_save
+            return
+        fi
+        echo -e "  Enter the other secrets to continue"
+        return_when_ready
+    fi
+
     fastlane_secrets_intro
     fastlane_ask_teamid
     fastlane_ask_api_key
-    fastlane_ask_gh_pat
+    [ -n "$GH_PAT" ] || fastlane_ask_gh_pat
     MATCH_OWNER=""
     fastlane_ask_match_owner
     fastlane_ask_match_password

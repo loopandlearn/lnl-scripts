@@ -4,6 +4,7 @@
 #!inline build_warning.sh
 #!inline run_script.sh
 #!inline fastlane_functions.sh
+#!inline read_secrets_functions.sh
 
 # Set default values only if they haven't been defined as environment variables
 : ${SCRIPT_BRANCH:="main"}
@@ -194,6 +195,7 @@ echo -e "    in the GitHub account or organization that has Match-Secrets"
 echo -e ""
 echo -e "  You need Xcode, Ruby ${FASTLANE_MIN_RUBY} or newer, and the six secrets:"
 echo -e "    TEAMID, FASTLANE_KEY_ID, FASTLANE_ISSUER_ID, FASTLANE_KEY, GH_PAT and MATCH_PASSWORD"
+echo -e "  If you have only GH_PAT, the script can read the others from your fork on GitHub"
 echo -e "  The script checks the computer first, then each secret as you enter it"
 echo -e ""
 return_when_ready
