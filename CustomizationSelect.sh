@@ -1042,8 +1042,9 @@ function message_for_remote_carb_bolus() {
     printf "        Loop gives at most the carbs divided by the carb ratio, and never more than the\n"
     printf "          limit sent with the command or the Maximum Bolus; off until enabled in the\n"
     printf "          Nightscout service settings\n"
-    printf "        Requires Remote Window with Duplicate Guard to be applied first, and a\n"
-    printf "          LoopFollow version that supports this\n"
+    printf "        Includes Remote Window with Duplicate Guard: if that one is applied,\n"
+    printf "          remove it before applying this one\n"
+    printf "        Requires a LoopFollow version that supports this\n"
     printf "          https://github.com/loopandlearn/customization/tree/main/remote_carb_bolus\n\n"
 }
 
