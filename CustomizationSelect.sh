@@ -1037,6 +1037,16 @@ function message_for_remote_carb_edit() {
     printf "          https://www.loopandlearn.org/custom-code#custom-list\n\n"
 }
 
+function message_for_remote_carb_bolus() {
+    printf "        Let LoopFollow send carbs and have Loop give the bolus it recommends for them\n"
+    printf "        Loop gives at most the carbs divided by the carb ratio, and never more than the\n"
+    printf "          limit sent with the command or the Maximum Bolus; off until enabled in the\n"
+    printf "          Nightscout service settings\n"
+    printf "        Requires Remote Window with Duplicate Guard to be applied first, and a\n"
+    printf "          LoopFollow version that supports this\n"
+    printf "          https://github.com/loopandlearn/customization/tree/main/remote_carb_bolus\n\n"
+}
+
 function message_for_xdrip() {
     printf "        Add xDrip4iOS as a CGM source for Loop using a shared App Group\n"
     printf "        Applying this also clones the xdrip-client-swift plugin into the workspace\n"
@@ -1078,6 +1088,7 @@ add_customization "Negative Insulin Damper" "negative_insulin" "message_for_nega
 
 add_customization "Remote Window with Duplicate Guard" "remote_window" "message_for_remote_window"
 add_customization "Remote Carb Delete and Edit from LoopFollow" "remote_carb_edit" "message_for_remote_carb_edit"
+add_customization "Remote Carbs with Recommended Bolus from LoopFollow" "remote_carb_bolus" "message_for_remote_carb_bolus"
 
 # xdrip_cgm adds the xdrip-client-swift submodule, so the 6th arg tells the
 # script to clone it after the patch is applied
